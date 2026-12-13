@@ -3,6 +3,7 @@ import type { MenuItem, Page, PageSummary, Site } from './types';
 import { esc, isExternal, menuHref, setTitle, toast } from './util';
 
 const LEAF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22V12m0 0C12 7 7 4 4 4c0 5 3 8 8 8Zm0 0c0-5 5-8 8-8 0 5-3 8-8 8Z"/></svg>';
+const EXT_SR = '<span class="sr-only"> (opens in new tab)</span>';
 
 function isPathActive(href: string | null, currentPath: string): boolean {
   if (!href || isExternal(href)) return false;
@@ -20,7 +21,7 @@ function navItem(item: MenuItem, currentPath: string): string {
     const fullCls = [cls, active ? 'active' : '', extra].filter(Boolean).join(' ');
     if (!h) return `<span class="${fullCls}">${esc(m.title)}</span>`;
     const ext = isExternal(h);
-    return `<a class="${fullCls}" href="${esc(h)}"${active ? ' aria-current="page"' : ''}${ext ? ' target="_blank" rel="noopener"' : ''}>${esc(m.title)}${ext ? ' <span aria-hidden="true">↗</span>' : ''}</a>`;
+    return `<a class="${fullCls}" href="${esc(h)}"${active ? ' aria-current="page"' : ''}${ext ? ' target="_blank" rel="noopener"' : ''}>${esc(m.title)}${ext ? ` <span aria-hidden="true">↗</span>${EXT_SR}` : ''}</a>`;
   };
   if (!kids.length) return `<li>${link(item, 'nav-link')}</li>`;
   const childActive = kids.some((c) => isPathActive(menuHref(c), currentPath));
@@ -40,8 +41,8 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
         <img class="brand-logo" src="/themes/contrib/custom/logo.svg" alt="${esc(site.name)}" width="184" height="55">
       </a>
       <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="main-nav">☰ Menu</button>
-      <nav id="main-nav" class="main-nav" aria-label="Main"><ul>${site.menu.map((m) => navItem(m, currentPath)).join('')}<li class="mob-donate"><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now ↗</a></li></ul></nav>
-      <a class="btn btn-accent btn-sm donate-btn" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now ↗</a>
+      <nav id="main-nav" class="main-nav" aria-label="Main"><ul>${site.menu.map((m) => navItem(m, currentPath)).join('')}<li class="mob-donate"><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a></li></ul></nav>
+      <a class="btn btn-accent btn-sm donate-btn" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a>
     </div>
     <div class="read-bar" id="read-bar" aria-hidden="true"></div>
   </header>
@@ -56,13 +57,13 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
           </a>
           <p class="footer-tagline">Securing philanthropic support to enhance the use, growth, and preservation of Oak Brook’s parks, open lands, facilities, and programs.</p>
           <div class="footer-pills">
-            ${f.facebook ? `<a class="footer-pill" href="${esc(f.facebook)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.5V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.4V21h3.1z"/></svg>Facebook</a>` : ''}
-            <a class="footer-pill" href="${esc(f.parentUrl)}" target="_blank" rel="noopener">${esc(f.parentName)} ↗</a>
+            ${f.facebook ? `<a class="footer-pill" href="${esc(f.facebook)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.5V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.4V21h3.1z"/></svg>Facebook${EXT_SR}</a>` : ''}
+            <a class="footer-pill" href="${esc(f.parentUrl)}" target="_blank" rel="noopener">${esc(f.parentName)} <span aria-hidden="true">↗</span>${EXT_SR}</a>
           </div>
         </div>
 
         <div>
-          <div class="footer-h">Explore</div>
+          <h2 class="footer-h">Explore</h2>
           <ul class="footer-links">
             <li><a href="/about">About the Foundation</a></li>
             <li><a href="/news">News &amp; Stories</a></li>
@@ -75,7 +76,7 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
         </div>
 
         <div>
-          <div class="footer-h">Contact</div>
+          <h2 class="footer-h">Contact</h2>
           <ul class="footer-contact">
             <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span>${esc(f.address)}</span></li>
             <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><a href="tel:${esc(f.phone.replace(/[^0-9+]/g, ''))}">${esc(f.phone)}</a></li>
@@ -86,15 +87,16 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
 
         <div class="footer-cta">
           <span class="footer-cta-eyebrow">Support Our Parks</span>
-          <h3>Make a Difference</h3>
+          <h2>Make a Difference</h2>
           <p>Your tax-deductible gift helps build inclusive spaces and preserve open lands in Oak Brook.</p>
-          <a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now ↗</a>
+          <a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a>
         </div>
       </div>
 
       <div class="footer-bar">
         <span>© ${new Date().getFullYear()} ${esc(site.name)} · 501(c)(3) Nonprofit · EIN: ${esc(f.ein)}</span>
         <div class="footer-bar-links">
+          <a href="/accessibility">Accessibility</a>
           <a href="/contact">Contact Us</a>
           <a class="staff-link" href="/admin">Staff Sign In</a>
         </div>
@@ -112,6 +114,7 @@ export function wireShell(root: HTMLElement): void {
   btn?.addEventListener('click', () => {
     const open = nav!.classList.toggle('open');
     btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
   });
   root.querySelectorAll<HTMLButtonElement>('.sub-toggle').forEach((b) =>
     b.addEventListener('click', () => {
@@ -122,6 +125,24 @@ export function wireShell(root: HTMLElement): void {
   );
 
   scrollCleanup?.();
+  const onEscape = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    const openSub = root.querySelector<HTMLElement>('.has-sub.open');
+    if (openSub) {
+      openSub.classList.remove('open');
+      const tog = openSub.querySelector<HTMLButtonElement>('.sub-toggle');
+      tog?.setAttribute('aria-expanded', 'false');
+      tog?.focus();
+      return;
+    }
+    if (nav?.classList.contains('open')) {
+      nav.classList.remove('open');
+      btn?.setAttribute('aria-expanded', 'false');
+      btn?.setAttribute('aria-label', 'Open menu');
+      btn?.focus();
+    }
+  };
+  document.addEventListener('keydown', onEscape);
   const header = root.querySelector<HTMLElement>('.site-header');
   const readBar = root.querySelector<HTMLElement>('#read-bar');
   const toTop = root.querySelector<HTMLButtonElement>('#to-top');
@@ -189,6 +210,7 @@ export function wireShell(root: HTMLElement): void {
     });
   }
   scrollCleanup = () => {
+    document.removeEventListener('keydown', onEscape);
     window.removeEventListener('scroll', onScroll);
     io?.disconnect();
     rafIds.forEach((id) => cancelAnimationFrame(id));
@@ -241,7 +263,7 @@ export async function renderHome(site: Site): Promise<string> {
         <h1>${esc(h.title)}</h1>
         <p>${esc(h.text)}</p>
         <div class="btn-row">
-          <a class="btn btn-accent btn-lg" href="${esc(h.ctaUrl)}"${cta(h.ctaUrl)}>${esc(h.ctaText)}</a>
+          <a class="btn btn-accent btn-lg" href="${esc(h.ctaUrl)}"${cta(h.ctaUrl)}>${esc(h.ctaText)}${isExternal(h.ctaUrl) ? EXT_SR : ''}</a>
           <a class="btn btn-glass btn-lg" href="#impact">Explore Community Impact</a>
         </div>
       </div>
@@ -267,7 +289,7 @@ export async function renderHome(site: Site): Promise<string> {
     </div></div></section>
 
   <section class="section alt"><div class="wrap">
-    <div class="section-head"><div><p class="eyebrow">Ways to Give Back</p><h2>Commemorative Program &amp; Donations</h2></div><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Make a Difference ↗</a></div>
+    <div class="section-head"><div><p class="eyebrow">Ways to Give Back</p><h2>Commemorative Program &amp; Donations</h2></div><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Make a Difference <span aria-hidden="true">↗</span>${EXT_SR}</a></div>
     <div class="grid-4">
       <a class="price-card" href="/commemorative-program"><div class="price-head"><span class="price-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-7"/><path d="M17 15H7l5-9 5 9Z"/><path d="M15.5 10H8.5L12 4l3.5 6Z"/></svg></span><b>$700</b></div><h3>Commemorative Tree</h3><p>A healthy park tree with a customized plaque.</p><span class="price-more">Explore →</span></a>
       <a class="price-card" href="/commemorative-program"><div class="price-head"><span class="price-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 14h18M9 5v5m6-5v5m-3 0v4m-3 0v5m6-5v5"/></svg></span><b>$1,000</b></div><h3>Commemorative Brick</h3><p>Engraved brick at Totem Plaza in Central Park North.</p><span class="price-more">Explore →</span></a>
@@ -280,7 +302,7 @@ export async function renderHome(site: Site): Promise<string> {
     <div class="grid-3">${articles.slice(0, 3).map((a) => newsCard(a)).join('')}</div>
   </div></section>
 
-  <section class="section alt"><div class="wrap grid-3 info-grid">
+  <section class="section alt"><h2 class="sr-only">Leadership, Local Honey, and Contact</h2><div class="wrap grid-3 info-grid">
     <div class="panel">
       <p class="eyebrow">Leadership</p>
       <h3>Board of Directors</h3>
@@ -322,15 +344,16 @@ export function renderPage(page: Page, site: Site, related: PageSummary[] = []):
     ? `<div class="article-meta"><a class="back-link" href="/news">← Back to News</a><span class="article-sep" aria-hidden="true">·</span><span class="card-kicker">${esc(articleCategory(page))}</span><span class="article-sep" aria-hidden="true">·</span><span class="read-time">${readMinutes(page.html)} min read</span><button type="button" class="share-btn" data-share aria-label="Copy link to this story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4m0-11-6.8 4"/></svg>Share</button></div>`
     : '';
   const articleFooter = page.type === 'article'
-    ? `<section class="section article-cta-sec"><div class="wrap"><div class="article-cta"><div><p class="eyebrow">Make a Local Impact</p><h2>Support Oak Brook’s Parks &amp; Community</h2><p>Every gift helps the Oak Brook Park District Foundation preserve open lands, enrich recreation programs, and build inclusive community spaces.</p></div><div class="btn-row"><a class="btn btn-accent" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now ↗</a><a class="btn btn-ghost" href="/ways-give-back">Ways to Give Back</a></div></div></div></section>${related.length ? `<section class="section alt related-sec"><div class="wrap"><div class="section-head"><div><p class="eyebrow">Keep Reading</p><h2>More Stories from the Foundation</h2></div><a class="btn btn-ghost btn-sm" href="/news">All news →</a></div><div class="grid-3">${related.slice(0, 3).map((r) => newsCard(r)).join('')}</div></div></section>` : ''}`
+    ? `<section class="section article-cta-sec"><div class="wrap"><div class="article-cta"><div><p class="eyebrow">Make a Local Impact</p><h2>Support Oak Brook’s Parks &amp; Community</h2><p>Every gift helps the Oak Brook Park District Foundation preserve open lands, enrich recreation programs, and build inclusive community spaces.</p></div><div class="btn-row"><a class="btn btn-accent" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a><a class="btn btn-ghost" href="/ways-give-back">Ways to Give Back</a></div></div></div></section>${related.length ? `<section class="section alt related-sec"><div class="wrap"><div class="section-head"><div><p class="eyebrow">Keep Reading</p><h2>More Stories from the Foundation</h2></div><a class="btn btn-ghost btn-sm" href="/news">All news →</a></div><div class="grid-3">${related.slice(0, 3).map((r) => newsCard(r)).join('')}</div></div></section>` : ''}`
     : '';
+  const leadAlt = page.type === 'article' ? page.title : '';
   const L = page.image ? page.layout : 'none';
   if (L === 'header') {
     const wide = (page.imgAspect || 3) >= 2.1;
     if (!wide) {
-      return `<section class="section"><div class="wrap"><div class="card-surface article-split"><figure><img src="${esc(page.image)}" alt=""></figure><div class="article-main">${back}<h1 class="page-h1-card">${esc(page.title)}</h1>${body}${page.special === 'contact' ? contactForm() : ''}</div></div></div></section>${articleFooter}`;
+      return `<section class="section"><div class="wrap"><div class="card-surface article-split"><figure><img src="${esc(page.image)}" alt="${esc(leadAlt)}"></figure><div class="article-main">${back}<h1 class="page-h1-card">${esc(page.title)}</h1>${body}${page.special === 'contact' ? contactForm() : ''}</div></div></div></section>${articleFooter}`;
     }
-    return `<div class="banner wide"><div class="wrap"><img src="${esc(page.image)}" alt=""></div></div>
+    return `<div class="banner wide"><div class="wrap"><img src="${esc(page.image)}" alt="${esc(leadAlt)}"></div></div>
       <section class="section"><div class="wrap narrow card-surface">${back}<h1 class="page-h1-card${page.type === 'article' ? '' : ' sr-only'}">${esc(page.title)}</h1>${body}${page.special === 'contact' ? contactForm() : ''}</div></section>${articleFooter}`;
   }
   if (L === 'background') {
@@ -338,7 +361,7 @@ export function renderPage(page: Page, site: Site, related: PageSummary[] = []):
   }
   if (L === 'left' || L === 'right') {
     return `<section class="page-hero compact"><div class="wrap"><h1>${esc(page.title)}</h1></div></section>
-      <section class="section"><div class="wrap split ${L}"><figure><img src="${esc(page.image)}" alt=""></figure><div class="card-surface">${back}${body}</div></div></section>${articleFooter}`;
+      <section class="section"><div class="wrap split ${L}"><figure><img src="${esc(page.image)}" alt="${esc(leadAlt)}"></figure><div class="card-surface">${back}${body}</div></div></section>${articleFooter}`;
   }
   return `<section class="page-hero compact"><div class="wrap"><h1>${esc(page.title)}</h1></div></section>
     <section class="section"><div class="wrap narrow card-surface">${back}${body}${page.special === 'contact' ? contactForm() : ''}</div></section>${articleFooter}`;
@@ -355,7 +378,7 @@ function contactPage(page: Page, site: Site): string {
       ${row('<path d="M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>', 'Call', `<p><a href="tel:${esc(tel)}">${esc(f.phone)}</a></p>`)}
       ${row('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 'Hours', `<p>${esc(f.hours)}</p>`)}
       ${f.email ? row('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>', 'Email', `<p><a href="mailto:${esc(f.email)}">${esc(f.email)}</a></p>`) : ''}
-      <div class="ct-note"><b>Want to give?</b> <a href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate now ↗</a> or see all <a href="/ways-give-back">ways to give back</a>.</div>
+      <div class="ct-note"><b>Want to give?</b> <a href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate now <span aria-hidden="true">↗</span>${EXT_SR}</a> or see all <a href="/ways-give-back">ways to give back</a>.</div>
     </aside>
     <div class="ct-form"><h2>Send us a message</h2>${contactForm()}</div>
   </div></section></div>`;
@@ -364,18 +387,18 @@ function contactPage(page: Page, site: Site): string {
 function contactForm(): string {
   return `<form id="contact-form" class="form" novalidate>
     <div class="form-grid">
-      <label>Name<input name="name" required autocomplete="name"></label>
-      <label>Email<input name="email" type="email" required autocomplete="email"></label>
+      <label>Name <span aria-hidden="true">*</span><input name="name" required aria-required="true" autocomplete="name"></label>
+      <label>Email <span aria-hidden="true">*</span><input name="email" type="email" required aria-required="true" autocomplete="email"></label>
       <label>Phone<input name="phone" type="tel" autocomplete="tel"></label>
       <label>Address<input name="address" autocomplete="street-address"></label>
       <label>City/Town<input name="city" autocomplete="address-level2"></label>
       <label>State<input name="state" autocomplete="address-level1"></label>
       <label>ZIP/Postal Code<input name="zip" autocomplete="postal-code"></label>
     </div>
-    <label>Comments<textarea name="comments" rows="5" required></textarea></label>
+    <label>Comments <span aria-hidden="true">*</span><textarea name="comments" rows="5" required aria-required="true"></textarea></label>
     <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
     <button class="btn btn-primary" type="submit">Send message</button>
-    <p class="form-status" role="status"></p>
+    <p class="form-status" role="status" aria-live="polite"></p>
   </form>`;
 }
 
@@ -384,10 +407,13 @@ function wireLightbox(root: HTMLElement): void {
   if (!imgs.length) return;
   let idx = 0;
   let box: HTMLElement | null = null;
+  let prevFocus: HTMLElement | null = null;
   const close = () => {
     box?.remove();
     box = null;
     document.removeEventListener('keydown', onKey);
+    prevFocus?.focus();
+    prevFocus = null;
   };
   const show = () => {
     if (!box) return;
@@ -406,9 +432,17 @@ function wireLightbox(root: HTMLElement): void {
     if (e.key === 'Escape') close();
     else if (imgs.length > 1 && e.key === 'ArrowRight') step(1);
     else if (imgs.length > 1 && e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'Tab' && box) {
+      const btns = Array.from(box.querySelectorAll<HTMLButtonElement>('button'));
+      if (!btns.length) return;
+      const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+      e.preventDefault();
+      btns[(i + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus();
+    }
   };
   const open = (start: number) => {
     document.querySelector('.lb')?.remove();
+    prevFocus = document.activeElement as HTMLElement | null;
     idx = start;
     box = document.createElement('div');
     box.className = 'lb';
@@ -431,6 +465,8 @@ function wireLightbox(root: HTMLElement): void {
   imgs.forEach((im, i) => {
     im.classList.add('zoomable');
     im.tabIndex = 0;
+    im.setAttribute('role', 'button');
+    im.setAttribute('aria-label', `Enlarge photo: ${im.alt || document.title}`);
     im.title = 'Click to enlarge';
     im.addEventListener('click', () => open(i));
     im.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(i); } });
@@ -463,7 +499,18 @@ export function wirePage(root: HTMLElement): void {
     e.preventDefault();
     const status = form.querySelector<HTMLElement>('.form-status')!;
     const data = Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
-    if (!data.name?.trim() || !/\S+@\S+\.\S+/.test(data.email || '') || !data.comments?.trim()) {
+    const nameIn = form.querySelector<HTMLInputElement>('[name="name"]')!;
+    const emailIn = form.querySelector<HTMLInputElement>('[name="email"]')!;
+    const commentsIn = form.querySelector<HTMLTextAreaElement>('[name="comments"]')!;
+    [nameIn, emailIn, commentsIn].forEach((f) => f.removeAttribute('aria-invalid'));
+    const badName = !data.name?.trim();
+    const badEmail = !/\S+@\S+\.\S+/.test(data.email || '');
+    const badComments = !data.comments?.trim();
+    if (badName || badEmail || badComments) {
+      if (badName) nameIn.setAttribute('aria-invalid', 'true');
+      if (badEmail) emailIn.setAttribute('aria-invalid', 'true');
+      if (badComments) commentsIn.setAttribute('aria-invalid', 'true');
+      (badName ? nameIn : badEmail ? emailIn : commentsIn).focus();
       status.textContent = 'Please enter your name, a valid email, and a comment.';
       status.className = 'form-status err';
       return;
@@ -505,9 +552,9 @@ export async function renderNews(site: Site): Promise<string> {
           <input id="news-q" type="search" placeholder="Search ${articles.length} stories…" aria-label="Search news stories">
         </div>
         <div class="news-pills" role="group" aria-label="Filter stories by category">
-          ${NEWS_FILTERS.map((c, i) => `<button type="button" class="news-pill${i === 0 ? ' on' : ''}" data-filter="${esc(c)}">${esc(c)}</button>`).join('')}
+          ${NEWS_FILTERS.map((c, i) => `<button type="button" class="news-pill${i === 0 ? ' on' : ''}" aria-pressed="${i === 0 ? 'true' : 'false'}" data-filter="${esc(c)}">${esc(c)}</button>`).join('')}
         </div>
-        <p class="news-count" id="news-count">Showing ${articles.length} stories</p>
+        <p class="news-count" id="news-count" role="status" aria-live="polite">Showing ${articles.length} stories</p>
       </div>
       <div class="news-list" id="news-grid">${articles.map((a) => newsCard(a, spot?.slug)).join('')}</div>
       <div id="news-empty" class="news-empty" hidden><p>No stories matched your search.</p><button class="btn btn-ghost btn-sm" id="news-reset" type="button">Show all stories</button></div>
@@ -546,15 +593,31 @@ export function wireNews(root: HTMLElement): void {
   input?.addEventListener('input', apply);
   pills.forEach((p) => p.addEventListener('click', () => {
     active = p.dataset.filter || 'All';
-    pills.forEach((x) => x.classList.toggle('on', x === p));
+    pills.forEach((x) => { const on = x === p; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     apply();
   }));
   reset?.addEventListener('click', () => {
     if (input) input.value = '';
     active = 'All';
-    pills.forEach((x) => x.classList.toggle('on', x.dataset.filter === 'All'));
+    pills.forEach((x) => { const on = x.dataset.filter === 'All'; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     apply();
   });
+}
+
+export function renderAccessibility(site: Site): string {
+  setTitle('Accessibility Statement', site);
+  const f = site.footer;
+  const tel = f.phone.replace(/[^0-9+]/g, '');
+  return `<div class="cp"><section class="cp-hero"><div class="wrap"><p class="cp-eyebrow">ADA Title II &amp; WCAG 2.1 Level AA</p><h1>Accessibility Statement</h1><p class="cp-lead">The ${esc(site.name)} is committed to making our parks, programs, and digital experiences accessible to everyone in our community.</p></div></section>
+    <section class="cp-sec" style="border-top:0"><div class="wrap proj-grid">
+      <article class="cp-card proj-card"><span class="proj-badge active">Standard</span><h2>WCAG 2.1 Level AA</h2><p>Our website is designed and tested to conform with the World Wide Web Consortium (W3C) Web Content Accessibility Guidelines 2.1 Level AA and ADA Title II digital accessibility requirements.</p></article>
+      <article class="cp-card proj-card"><span class="proj-badge active">Keyboard &amp; Navigation</span><h2>Built-in Support</h2><p>Every menu, dropdown, news filter, form control, and photo viewer is operable by keyboard alone (Tab, Enter/Space, Esc), includes skip-to-content links, clear visible focus rings, and polite screen-reader route announcements.</p></article>
+      <article class="cp-card proj-card"><span class="proj-badge active">Visual Comfort</span><h2>Contrast &amp; Motion</h2><p>Colors meet or exceed 4.5:1 AA text contrast, pages reflow cleanly down to 320px mobile screens and 200% zoom, and users with reduced-motion preferences enabled receive zero forced animations.</p></article>
+    </div></section>
+    <section class="cp-sec alt"><div class="wrap cp-two">
+      <div><h2>Third-Party Forms &amp; Documents</h2><p class="cp-sub">Some external donation forms (Little Green Light, ActiveNet, and SquadLocker) and archived PDF flyers are hosted on partner platforms or uploaded as historical publications.</p><p>If you ever need a form, flyer, or document in an alternative accessible format—such as large print, plain text, or phone assistance—our staff will gladly provide it right away.</p></div>
+      <div class="cp-quote"><h3>Need Assistance or Have Feedback?</h3><p>Contact us anytime during office hours (${esc(f.hours)}):</p><ul class="check-list"><li>Phone: <a href="tel:${esc(tel)}">${esc(f.phone)}</a></li>${f.email ? `<li>Email: <a href="mailto:${esc(f.email)}">${esc(f.email)}</a></li>` : ''}<li>Online: <a href="/contact">Send us a message</a></li></ul></div>
+    </div></section></div>`;
 }
 
 export function renderDocuments(site: Site): string {

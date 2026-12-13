@@ -1,7 +1,7 @@
 import './styles.css';
 import { api } from './api';
 import type { Site } from './types';
-import { renderDocuments, renderHome, renderNews, renderNotFound, renderPage, renderShell, wireNews, wirePage, wireShell } from './public';
+import { renderAccessibility, renderDocuments, renderHome, renderNews, renderNotFound, renderPage, renderShell, wireNews, wirePage, wireShell } from './public';
 import { appUrl, rewriteHtmlBase, stripBase } from './util';
 
 const app = document.getElementById('app')!;
@@ -58,6 +58,7 @@ async function route(): Promise<void> {
     if (path === '/') inner = await renderHome(s);
     else if (path === '/news') { inner = await renderNews(s); after = () => wireNews(app); }
     else if (path === '/documents') inner = renderDocuments(s);
+    else if (path === '/accessibility') inner = renderAccessibility(s);
     else {
       const slug = path.startsWith('/news/') ? path.slice(6) : path.slice(1);
       if (slug.includes('/')) inner = renderNotFound(s);
@@ -83,6 +84,11 @@ async function route(): Promise<void> {
     after?.();
     window.scrollTo({ top: 0 });
     document.getElementById('main')?.focus({ preventScroll: true });
+    const ann = document.getElementById('route-announcer');
+    if (ann) {
+      ann.textContent = '';
+      requestAnimationFrame(() => { ann.textContent = document.title; });
+    }
   } catch (e) {
     console.error(e);
     app.innerHTML = `<div style="padding:3rem;font-family:system-ui;max-width:40rem;margin:auto"><h1>We’re having trouble loading this page</h1><p>Please try again in a moment, or call (630) 645-9521.</p></div>`;
