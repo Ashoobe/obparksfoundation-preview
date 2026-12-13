@@ -159,6 +159,7 @@ export function wireShell(root: HTMLElement): void {
   }
 
   let io: IntersectionObserver | null = null;
+  const revealTimers: number[] = [];
   if ('IntersectionObserver' in window && !reduced) {
     const targets = Array.from(root.querySelectorAll<HTMLElement>(
       '.section-head, .card, .price-card, .panel, .ab-card, .ab-member, .proj-card, .wg-card, .wg-feature, .wg-link, .cp-card, .cp-gift, .donor-tier, .faq-item, .doc-row, .article-cta, .news-spot',
@@ -168,10 +169,15 @@ export function wireShell(root: HTMLElement): void {
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return;
         const el = entry.target as HTMLElement;
-        el.style.setProperty('--stagger', `${Math.min(idx * 65, 260)}ms`);
+        const delay = Math.min(idx * 65, 260);
         idx += 1;
+        el.style.setProperty('--stagger', `${delay}ms`);
         el.classList.add('in');
         io?.unobserve(el);
+        revealTimers.push(window.setTimeout(() => {
+          el.classList.remove('reveal-init', 'in');
+          el.style.removeProperty('--stagger');
+        }, 600 + delay));
       });
     }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
     const cutoff = window.innerHeight * 0.96;
@@ -186,6 +192,7 @@ export function wireShell(root: HTMLElement): void {
     window.removeEventListener('scroll', onScroll);
     io?.disconnect();
     rafIds.forEach((id) => cancelAnimationFrame(id));
+    revealTimers.forEach((id) => clearTimeout(id));
   };
 }
 
