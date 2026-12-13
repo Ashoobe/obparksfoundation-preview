@@ -191,7 +191,7 @@ export async function renderHome(site: Site): Promise<string> {
     <div class="orb orb-a"></div><div class="orb orb-b"></div>
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <span class="pill">✨ ${esc(h.badge)}</span>
+        ${h.badge ? `<span class="pill">${esc(h.badge)}</span>` : ''}
         <h1>${esc(h.title)}</h1>
         <p>${esc(h.text)}</p>
         <div class="btn-row">
@@ -235,9 +235,30 @@ export async function renderHome(site: Site): Promise<string> {
   </div></section>
 
   <section class="section alt"><div class="wrap grid-3 info-grid">
-    <div class="panel"><h3>Board of Directors</h3><ul class="plain">${site.board.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><a class="more" href="/ways-give-back">Join a committee or the board →</a></div>
-    <div class="panel honey">${site.honey.image ? `<img src="${esc(site.honey.image)}" alt="${esc(site.honey.title)}" loading="lazy">` : ''}<h3>${esc(site.honey.title)}</h3><p>${esc(site.honey.text)}</p></div>
-    <div class="panel"><h3>Contact</h3><p>${esc(site.footer.address)}</p><p><a href="tel:${esc(site.footer.phone.replace(/[^0-9+]/g, ''))}">${esc(site.footer.phone)}</a></p><p>${esc(site.footer.hours)}</p><a class="btn btn-primary btn-sm" href="/contact">Send us a message</a></div>
+    <div class="panel">
+      <p class="eyebrow">Leadership</p>
+      <h3>Board of Directors</h3>
+      <ul class="plain">${site.board.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>
+      <a class="more" href="/ways-give-back">Join a committee or the board →</a>
+    </div>
+    <div class="panel honey">
+      <p class="eyebrow">Local Apiary · $20</p>
+      <h3>${esc(site.honey.title)}</h3>
+      ${site.honey.image ? `<div class="honey-stage"><img src="${esc(site.honey.image)}" alt="${esc(site.honey.title)}" loading="lazy"></div>` : ''}
+      <p>${esc(site.honey.text)}</p>
+      <a class="more" href="/dean-nature-sanctuary">Explore Dean Nature Sanctuary →</a>
+    </div>
+    <div class="panel">
+      <p class="eyebrow">Get in Touch</p>
+      <h3>Contact</h3>
+      <ul class="home-contact">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><div><b>Visit Us</b><span>${esc(site.footer.address)}</span></div></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><div><b>Phone</b><a href="tel:${esc(site.footer.phone.replace(/[^0-9+]/g, ''))}">${esc(site.footer.phone)}</a></div></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><div><b>Office Hours</b><span>${esc(site.footer.hours)}</span></div></li>
+        ${site.footer.email ? `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><div><b>Email</b><a href="mailto:${esc(site.footer.email)}">${esc(site.footer.email)}</a></div></li>` : ''}
+      </ul>
+      <a class="btn btn-primary btn-sm panel-btn" href="/contact">Send us a message</a>
+    </div>
   </div></section>`;
 }
 
