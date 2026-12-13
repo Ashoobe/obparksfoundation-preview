@@ -620,7 +620,7 @@ const site = {
     text: 'The Oak Brook Park District Foundation is committed to assisting the Oak Brook Park District by securing philanthropic support on its behalf to enhance the use, growth and preservation of parks, open lands, facilities, and programs.',
     ctaText: 'Learn More & Donate',
     ctaUrl: '/news/raise-it-rao-community-vision-taking-shape',
-    image: null,
+    image: '/sites/default/files/2026-07/concert%201.jpg',
     featured: [
       { slug: 'universal-playground', label: 'Universal Play', blurb: 'A barrier-free playground with a dual-track zip line and a poured-in-place baseball diamond so every child can play side by side.' },
       { slug: 'apparao-rao-memorial-fund', label: 'Active Campaign', blurb: 'Help complete Oak Brook’s outdoor pickleball courts in honor of Apparao (Rao) Devata.' },

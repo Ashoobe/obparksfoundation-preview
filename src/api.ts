@@ -1,7 +1,7 @@
 import type { Page, PageSummary, Site } from './types';
 import { appUrl } from './util';
 
-const K_SITE = 'obpf_demo_site_v2';
+const K_SITE = 'obpf_demo_site_v3';
 const K_PAGES = 'obpf_demo_pages';
 const K_DEL = 'obpf_demo_deleted';
 const K_MSGS = 'obpf_demo_msgs';

@@ -1,6 +1,6 @@
 import { api } from './api';
 import type { MenuItem, Page, PageSummary, Site } from './types';
-import { esc, isExternal, menuHref, setTitle } from './util';
+import { esc, isExternal, menuHref, setTitle, toast } from './util';
 
 const LEAF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22V12m0 0C12 7 7 4 4 4c0 5 3 8 8 8Zm0 0c0-5 5-8 8-8 0 5-3 8-8 8Z"/></svg>';
 
@@ -99,7 +99,8 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
         </div>
       </div>
     </div>
-  </footer>`;
+  </footer>
+  <button class="to-top" id="to-top" type="button" aria-label="Back to top">↑</button>`;
 }
 
 let scrollCleanup: (() => void) | null = null;
@@ -121,9 +122,14 @@ export function wireShell(root: HTMLElement): void {
 
   scrollCleanup?.();
   const header = root.querySelector<HTMLElement>('.site-header');
-  const onScroll = () => header?.classList.toggle('scrolled', window.scrollY > 12);
+  const toTop = root.querySelector<HTMLButtonElement>('#to-top');
+  const onScroll = () => {
+    header?.classList.toggle('scrolled', window.scrollY > 12);
+    toTop?.classList.toggle('show', window.scrollY > 420);
+  };
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
+  toTop?.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 
   let io: IntersectionObserver | null = null;
   if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -222,10 +228,10 @@ export async function renderHome(site: Site): Promise<string> {
   <section class="section alt"><div class="wrap">
     <div class="section-head"><div><p class="eyebrow">Ways to Give Back</p><h2>Commemorative Program &amp; Donations</h2></div><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Make a Difference ↗</a></div>
     <div class="grid-4">
-      <a class="price-card" href="/commemorative-program"><b>$700</b><h3>Commemorative Tree</h3><p>A healthy park tree with a customized plaque.</p></a>
-      <a class="price-card" href="/commemorative-program"><b>$1,000</b><h3>Commemorative Brick</h3><p>Engraved brick at Totem Plaza in Central Park North.</p></a>
-      <a class="price-card" href="/commemorative-program"><b>$3,000</b><h3>Commemorative Bench</h3><p>Established bench with a customized plaque and 10-year naming rights.</p></a>
-      <a class="price-card" href="/ways-give-back"><b>More</b><h3>Other Ways to Give</h3><p>Start a fundraiser, volunteer, join a committee or the board.</p></a>
+      <a class="price-card" href="/commemorative-program"><div class="price-head"><span class="price-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-7"/><path d="M17 15H7l5-9 5 9Z"/><path d="M15.5 10H8.5L12 4l3.5 6Z"/></svg></span><b>$700</b></div><h3>Commemorative Tree</h3><p>A healthy park tree with a customized plaque.</p><span class="price-more">Explore →</span></a>
+      <a class="price-card" href="/commemorative-program"><div class="price-head"><span class="price-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 14h18M9 5v5m6-5v5m-3 0v4m-3 0v5m6-5v5"/></svg></span><b>$1,000</b></div><h3>Commemorative Brick</h3><p>Engraved brick at Totem Plaza in Central Park North.</p><span class="price-more">Explore →</span></a>
+      <a class="price-card" href="/commemorative-program"><div class="price-head"><span class="price-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16v4H4zM6 14v5m12-5v5M5 10l1-4h12l1 4"/></svg></span><b>$3,000</b></div><h3>Commemorative Bench</h3><p>Established bench with a customized plaque and 10-year naming rights.</p><span class="price-more">Explore →</span></a>
+      <a class="price-card" href="/ways-give-back"><div class="price-head"><span class="price-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg></span><b>More</b></div><h3>Other Ways to Give</h3><p>Start a fundraiser, volunteer, join a committee or the board.</p><span class="price-more">See all options →</span></a>
     </div></div></section>
 
   <section class="section"><div class="wrap">
@@ -272,7 +278,7 @@ export function renderPage(page: Page, site: Site, related: PageSummary[] = []):
     ? `<div class="prose cols">${parts.map((x) => `<div class="blk">${x}</div>`).join('')}</div>`
     : `<div class="prose">${page.html}</div>`;
   const back = page.type === 'article'
-    ? `<div class="article-meta"><a class="back-link" href="/news">← Back to News</a><span class="article-sep" aria-hidden="true">·</span><span class="card-kicker">${esc(articleCategory(page))}</span><span class="article-sep" aria-hidden="true">·</span><span class="read-time">${readMinutes(page.html)} min read</span></div>`
+    ? `<div class="article-meta"><a class="back-link" href="/news">← Back to News</a><span class="article-sep" aria-hidden="true">·</span><span class="card-kicker">${esc(articleCategory(page))}</span><span class="article-sep" aria-hidden="true">·</span><span class="read-time">${readMinutes(page.html)} min read</span><button type="button" class="share-btn" data-share aria-label="Copy link to this story"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4m0-11-6.8 4"/></svg>Share</button></div>`
     : '';
   const articleFooter = page.type === 'article'
     ? `<section class="section article-cta-sec"><div class="wrap"><div class="article-cta"><div><p class="eyebrow">Make a Local Impact</p><h2>Support Oak Brook’s Parks &amp; Community</h2><p>Every gift helps the Oak Brook Park District Foundation preserve open lands, enrich recreation programs, and build inclusive community spaces.</p></div><div class="btn-row"><a class="btn btn-accent" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now ↗</a><a class="btn btn-ghost" href="/ways-give-back">Ways to Give Back</a></div></div></div></section>${related.length ? `<section class="section alt related-sec"><div class="wrap"><div class="section-head"><div><p class="eyebrow">Keep Reading</p><h2>More Stories from the Foundation</h2></div><a class="btn btn-ghost btn-sm" href="/news">All news →</a></div><div class="grid-3">${related.slice(0, 3).map((r) => newsCard(r)).join('')}</div></div></section>` : ''}`
@@ -392,6 +398,24 @@ function wireLightbox(root: HTMLElement): void {
 
 export function wirePage(root: HTMLElement): void {
   wireLightbox(root);
+  root.querySelector<HTMLButtonElement>('[data-share]')?.addEventListener('click', async () => {
+    const url = location.href;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+      else throw new Error('no clipboard');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast('Story link copied!');
+  });
   const form = root.querySelector<HTMLFormElement>('#contact-form');
   if (!form) return;
   form.addEventListener('submit', async (e) => {
