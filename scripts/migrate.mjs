@@ -615,7 +615,7 @@ const site = {
   theme: 'parkland',
   donateUrl: LGL.general,
   home: {
-    badge: 'Featured Campaign • Raise It for Rao',
+    badge: '',
     title: 'Support Our Outdoor Pickleball Courts & Oak Brook Parks',
     text: 'The Oak Brook Park District Foundation is committed to assisting the Oak Brook Park District by securing philanthropic support on its behalf to enhance the use, growth and preservation of parks, open lands, facilities, and programs.',
     ctaText: 'Learn More & Donate',

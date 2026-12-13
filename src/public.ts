@@ -191,7 +191,6 @@ export async function renderHome(site: Site): Promise<string> {
     <div class="orb orb-a"></div><div class="orb orb-b"></div>
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        ${h.badge ? `<span class="pill">${esc(h.badge)}</span>` : ''}
         <h1>${esc(h.title)}</h1>
         <p>${esc(h.text)}</p>
         <div class="btn-row">

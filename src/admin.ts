@@ -176,7 +176,7 @@ function sitePanel(): string {
   return `<h4>Colors &amp; look</h4>
     ${THEMES.map(([k, n, g]) => `<button class="theme-opt ${s.theme === k ? 'on' : ''}" data-act="theme" data-theme="${k}"><span class="theme-dot" style="background:${g}"></span>${n}</button>`).join('')}
     <div class="adm-group">Home page banner</div>
-    ${inp('s-badge', 'Small label', h.badge)}${inp('s-title', 'Headline', h.title)}${inp('s-text', 'Text', h.text, true)}${inp('s-cta', 'Button text', h.ctaText)}${inp('s-ctaurl', 'Button link', h.ctaUrl)}
+    ${inp('s-title', 'Headline', h.title)}${inp('s-text', 'Text', h.text, true)}${inp('s-cta', 'Button text', h.ctaText)}${inp('s-ctaurl', 'Button link', h.ctaUrl)}
     <div class="adm-group">Donate button &amp; contact info</div>
     ${inp('s-donate', 'Donate button link (header)', s.donateUrl)}${inp('s-phone', 'Phone', f.phone)}${inp('s-addr', 'Address', f.address)}${inp('s-hours', 'Hours', f.hours)}${inp('s-email', 'Email', f.email)}
     <button class="adm-btn primary" data-act="save-site" style="width:100%">Save site settings</button>
@@ -775,7 +775,7 @@ async function act(el: HTMLElement): Promise<void> {
     case 'theme': S.site.theme = el.dataset.theme as Site['theme']; document.documentElement.dataset.theme = S.site.theme; await api.saveSite(S.site); await S.invalidate(); renderPanel(); toast('Colors updated on the public site.'); break;
     case 'save-site': {
       const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
-      Object.assign(S.site.home, { badge: v('s-badge'), title: v('s-title'), text: v('s-text'), ctaText: v('s-cta'), ctaUrl: v('s-ctaurl') });
+      Object.assign(S.site.home, { title: v('s-title'), text: v('s-text'), ctaText: v('s-cta'), ctaUrl: v('s-ctaurl') });
       S.site.donateUrl = v('s-donate');
       Object.assign(S.site.footer, { phone: v('s-phone'), address: v('s-addr'), hours: v('s-hours'), email: v('s-email') });
       await api.saveSite(S.site); await S.invalidate(); toast('Site settings saved.'); break;
