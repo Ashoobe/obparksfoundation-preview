@@ -16,11 +16,35 @@ async function getSite(force = false): Promise<Site> {
   return site;
 }
 
+let navDoneTimer = 0;
+function navBar(state: 'start' | 'done'): void {
+  let bar = document.getElementById('nav-progress');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'nav-progress';
+    bar.className = 'nav-progress';
+    bar.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(bar);
+  }
+  window.clearTimeout(navDoneTimer);
+  if (state === 'start') {
+    bar.classList.remove('done', 'loading');
+    void bar.offsetWidth;
+    bar.classList.add('loading');
+  } else {
+    bar.classList.remove('loading');
+    bar.classList.add('done');
+    navDoneTimer = window.setTimeout(() => bar?.classList.remove('done'), 420);
+  }
+}
+
 async function route(): Promise<void> {
   document.querySelector('.lb')?.remove();
   const path = stripBase(decodeURIComponent(location.pathname)).replace(/\/+$/, '') || '/';
+  const isAdmin = path === '/admin' || path.startsWith('/admin/');
+  if (!isAdmin) navBar('start');
   try {
-    if (path === '/admin' || path.startsWith('/admin/')) {
+    if (isAdmin) {
       document.body.classList.add('admin-mode');
       adminMod = adminMod || (await import('./admin'));
       const s = await getSite(true);
@@ -62,6 +86,8 @@ async function route(): Promise<void> {
   } catch (e) {
     console.error(e);
     app.innerHTML = `<div style="padding:3rem;font-family:system-ui;max-width:40rem;margin:auto"><h1>We’re having trouble loading this page</h1><p>Please try again in a moment, or call (630) 645-9521.</p></div>`;
+  } finally {
+    if (!isAdmin) navBar('done');
   }
 }
 

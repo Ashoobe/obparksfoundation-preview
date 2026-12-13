@@ -43,8 +43,9 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
       <nav id="main-nav" class="main-nav" aria-label="Main"><ul>${site.menu.map((m) => navItem(m, currentPath)).join('')}<li class="mob-donate"><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now ↗</a></li></ul></nav>
       <a class="btn btn-accent btn-sm donate-btn" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now ↗</a>
     </div>
+    <div class="read-bar" id="read-bar" aria-hidden="true"></div>
   </header>
-  <main id="main" tabindex="-1">${inner}</main>
+  <main id="main" class="page-enter" tabindex="-1">${inner}</main>
   <footer class="site-footer">
     <div class="footer-glow" aria-hidden="true"></div>
     <div class="wrap footer-inner">
@@ -122,23 +123,55 @@ export function wireShell(root: HTMLElement): void {
 
   scrollCleanup?.();
   const header = root.querySelector<HTMLElement>('.site-header');
+  const readBar = root.querySelector<HTMLElement>('#read-bar');
   const toTop = root.querySelector<HTMLButtonElement>('#to-top');
   const onScroll = () => {
     header?.classList.toggle('scrolled', window.scrollY > 12);
     toTop?.classList.toggle('show', window.scrollY > 420);
+    if (readBar) {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = max > 40 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      readBar.style.transform = `scaleX(${pct})`;
+    }
   };
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
   toTop?.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rafIds: number[] = [];
+  if (!reduced) {
+    root.querySelectorAll<HTMLElement>('.hero .stat b').forEach((el) => {
+      const m = (el.textContent || '').trim().match(/^(\d+)(.*)$/);
+      if (!m) return;
+      const end = Number(m[1]);
+      const suffix = m[2] || '';
+      const t0 = performance.now();
+      const dur = 750;
+      const step = (now: number) => {
+        const p = Math.min(1, (now - t0) / dur);
+        const eased = 1 - Math.pow(1 - p, 3);
+        el.textContent = `${Math.round(end * eased)}${suffix}`;
+        if (p < 1) rafIds.push(requestAnimationFrame(step));
+      };
+      rafIds.push(requestAnimationFrame(step));
+    });
+  }
+
   let io: IntersectionObserver | null = null;
-  if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const targets = Array.from(root.querySelectorAll<HTMLElement>('.card, .price-card, .panel, .ab-card, .proj-card, .wg-card, .cp-card, .news-spot'));
+  if ('IntersectionObserver' in window && !reduced) {
+    const targets = Array.from(root.querySelectorAll<HTMLElement>(
+      '.section-head, .card, .price-card, .panel, .ab-card, .ab-member, .proj-card, .wg-card, .wg-feature, .wg-link, .cp-card, .cp-gift, .donor-tier, .faq-item, .doc-row, .article-cta, .news-spot',
+    ));
     io = new IntersectionObserver((entries) => {
+      let idx = 0;
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return;
-        entry.target.classList.add('in');
-        io?.unobserve(entry.target);
+        const el = entry.target as HTMLElement;
+        el.style.setProperty('--stagger', `${Math.min(idx * 65, 260)}ms`);
+        idx += 1;
+        el.classList.add('in');
+        io?.unobserve(el);
       });
     }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
     const cutoff = window.innerHeight * 0.96;
@@ -152,6 +185,7 @@ export function wireShell(root: HTMLElement): void {
   scrollCleanup = () => {
     window.removeEventListener('scroll', onScroll);
     io?.disconnect();
+    rafIds.forEach((id) => cancelAnimationFrame(id));
   };
 }
 
