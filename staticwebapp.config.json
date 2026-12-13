@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json.schemastore.org/staticwebapp.config.json",
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": ["/api/*", "/sites/*", "/themes/*", "/assets/*", "/.auth/*", "*.{css,js,map,png,jpg,jpeg,gif,svg,webp,ico,pdf,woff,woff2,txt,xml,json,docx,xlsx,pptx}"]
+  },
+  "routes": [
+    { "route": "/admin", "allowedRoles": ["authenticated"] },
+    { "route": "/admin/*", "allowedRoles": ["authenticated"] },
+    { "route": "/api/site", "methods": ["PUT"], "allowedRoles": ["authenticated"] },
+    { "route": "/api/pages/*", "methods": ["PUT", "DELETE"], "allowedRoles": ["authenticated"] },
+    { "route": "/api/upload", "allowedRoles": ["authenticated"] },
+    { "route": "/api/messages", "allowedRoles": ["authenticated"] },
+    { "route": "/login", "redirect": "/.auth/login/aad" },
+    { "route": "/logout", "redirect": "/.auth/logout" }
+  ],
+  "responseOverrides": {
+    "401": { "statusCode": 302, "redirect": "/.auth/login/aad?post_login_redirect_uri=.referrer" }
+  },
+  "globalHeaders": {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-src https://secure.lglforms.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://forms.office.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://secure.lglforms.com"
+  },
+  "mimeTypes": { ".json": "application/json", ".webmanifest": "application/manifest+json" }
+}

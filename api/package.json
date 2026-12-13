@@ -1,0 +1,12 @@
+{
+  "name": "obparksfoundation-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Content API for the Oak Brook Park District Foundation site (Azure Static Web Apps managed functions)",
+  "main": "src/index.js",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@azure/functions": "^4.5.1",
+    "@azure/storage-blob": "^12.25.0"
+  }
+}

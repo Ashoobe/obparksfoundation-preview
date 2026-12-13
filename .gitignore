@@ -1,0 +1,8 @@
+node_modules
+dist
+.dev-data
+api/node_modules
+api/seed
+public/demo-data
+*.log
+.DS_Store

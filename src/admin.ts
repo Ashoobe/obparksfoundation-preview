@@ -1,0 +1,801 @@
+import { api } from './api';
+import type { Layout, MenuItem, Page, PageSummary, Site } from './types';
+import { appUrl, BASE, esc, findMenuItem, formatBytes, isExternal, menuHref, removeMenuItem, rewriteHtmlBase, slugify, toast, uid } from './util';
+
+const RESERVED = new Set(['news', 'admin', 'documents', 'api', 'sites', 'themes', 'uploads', 'auth']);
+const FONTS: [string, string][] = [
+  ['Segoe UI', 'Segoe UI, system-ui, sans-serif'], ['Arial', 'Arial, Helvetica, sans-serif'], ['Georgia', 'Georgia, serif'],
+  ['Trebuchet MS', 'Trebuchet MS, sans-serif'], ['Verdana', 'Verdana, sans-serif'], ['Times New Roman', 'Times New Roman, serif'], ['Courier New', 'Courier New, monospace'],
+];
+const COLORS = ['#0f172a', '#14532d', '#0f2942', '#b45309', '#c2410c', '#b91c1c', '#6d28d9'];
+const THEMES: [Site['theme'], string, string][] = [
+  ['parkland', 'Parkland Emerald & Gold', 'linear-gradient(135deg,#14532d,#d97706)'],
+  ['heritage', 'Heritage Navy & Sage', 'linear-gradient(135deg,#0f2942,#2e7d5b)'],
+  ['meadow', 'Modern Meadow Teal', 'linear-gradient(135deg,#115e59,#ea580c)'],
+];
+
+type Tab = 'pages' | 'picture' | 'files' | 'site';
+interface State {
+  site: Site; pages: PageSummary[]; page: Page | null; tab: Tab; dirty: boolean; root: HTMLElement;
+  invalidate: () => Promise<void>; sel: Range | null; btn: HTMLAnchorElement | null; img: HTMLImageElement | null; user: string;
+}
+let S: State;
+let globalsBound = false;
+let tbar: HTMLElement, pop: HTMLElement;
+let suppressEnterUntil = 0;
+
+const editorEl = () => document.getElementById('a-editor') as HTMLElement | null;
+
+/* ---------- generic modal ---------- */
+interface Field { key: string; label: string; type: 'text' | 'select' | 'textarea'; value?: string; options?: [string, string][]; placeholder?: string }
+function modal(o: { title: string; fields: Field[]; ok?: string; note?: string; extra?: { key: string; label: string; danger?: boolean }[] }): Promise<{ action: string; values: Record<string, string> } | null> {
+  return new Promise((resolve) => {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-label="${esc(o.title)}"><h3>${esc(o.title)}</h3>${o.note ? `<p class="muted" style="margin:0;font-size:.85rem">${o.note}</p>` : ''}
+      ${o.fields.map((f) => `<label>${esc(f.label)}${f.type === 'select'
+        ? `<select name="${f.key}">${(f.options || []).map(([v, l]) => `<option value="${esc(v)}"${v === f.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+        : f.type === 'textarea' ? `<textarea name="${f.key}" rows="3" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>`
+          : `<input type="text" name="${f.key}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off">`}</label>`).join('')}
+      <div class="foot">${(o.extra || []).map((e) => `<button type="button" class="adm-btn ${e.danger ? 'danger' : ''}" data-x="${e.key}" style="margin-right:auto">${esc(e.label)}</button>`).join('')}
+        <button type="button" class="adm-btn" data-x="cancel">Cancel</button><button type="submit" class="adm-btn primary">${esc(o.ok || 'OK')}</button></div></form>`;
+    document.body.appendChild(bg);
+    const form = bg.querySelector('form')!;
+    const done = (action: string | null) => {
+      const values: Record<string, string> = {};
+      new FormData(form).forEach((v, k) => (values[k] = String(v)));
+      bg.remove();
+      resolve(action ? { action, values } : null);
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); done('ok'); });
+    bg.addEventListener('click', (e) => { if (e.target === bg) done(null); });
+    form.querySelectorAll<HTMLButtonElement>('[data-x]').forEach((b) => b.addEventListener('click', () => done(b.dataset.x === 'cancel' ? null : b.dataset.x!)));
+    bg.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(null); });
+    (form.querySelector('input,select,textarea') as HTMLElement | null)?.focus();
+  });
+}
+
+/* ---------- mount ---------- */
+export async function mountAdmin(app: HTMLElement, site: Site, invalidate: () => Promise<void>): Promise<void> {
+  document.title = 'Staff Admin | ' + site.name;
+  let me;
+  try { me = await api.me(); } catch { me = { authorized: false, user: null, signedIn: false } as any; }
+  if (!me.authorized) {
+    const signedIn = !!me.user;
+    app.innerHTML = `<div class="login-card"><h1 style="margin-top:0">Staff Admin</h1>
+      ${signedIn ? `<p>Signed in as <b>${esc(me.user)}</b>, but this account is not on the Foundation staff list. Please ask the website administrator to add you.</p><p><a class="adm-btn" href="/.auth/logout?post_logout_redirect_uri=/">Sign out</a></p>`
+        : `<p>Please sign in with your Oak Brook Park District Microsoft account.</p><p><a class="adm-btn primary" href="/.auth/login/aad?post_login_redirect_uri=/admin">Sign in with Microsoft</a></p>`}
+      <p><a href="${appUrl('/')}">← Back to the website</a></p></div>`;
+    return;
+  }
+  document.documentElement.dataset.theme = site.theme;
+  const pages = await api.pages(undefined, true);
+  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, user: me.user || 'staff' };
+  tbar?.remove(); pop?.remove();
+  tbar = document.createElement('div'); tbar.className = 'float-bar tbar'; tbar.hidden = true; tbar.id = 'tbar';
+  pop = document.createElement('div'); pop.className = 'float-bar pop'; pop.hidden = true; pop.id = 'pop';
+  document.body.append(tbar, pop);
+  buildToolbar();
+  renderFrame();
+  bindGlobals();
+  const first = new URLSearchParams(location.search).get('page');
+  if (first) await openPage(first);
+}
+
+function renderFrame(): void {
+  S.root.innerHTML = `
+  <div class="adm">
+    <aside class="adm-side" aria-label="Pages and settings">
+      <div class="adm-side-head"><div><b>Foundation Studio</b><small>● ${esc(S.user)}</small></div>
+        <button class="adm-btn primary small" data-act="new">+ New Page</button></div>
+      <div class="adm-tabs" role="tablist">
+        ${(['pages', 'picture', 'files', 'site'] as Tab[]).map((t) => `<button role="tab" class="adm-tab" data-act="tab" data-tab="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
+      </div>
+      <div class="adm-panel" id="a-panel"></div>
+    </aside>
+    <div class="adm-main">
+      <div class="adm-top">
+        <div class="adm-crumb" id="a-crumb"></div>
+        <div class="adm-actions">
+          <button class="adm-btn" data-act="settings" id="a-settings">Page settings</button>
+          <a class="adm-btn" id="a-preview" href="${appUrl('/')}" target="_blank" rel="noopener">Preview ↗</a>
+          <a class="adm-btn" href="${appUrl('/')}">Exit</a>
+          <button class="adm-btn primary" data-act="save" id="a-save">Publish</button>
+        </div>
+      </div>
+      <div class="adm-body" id="a-body"></div>
+    </div>
+  </div>
+  <input type="file" id="a-photo-file" accept="image/*" hidden>
+  <input type="file" id="a-img-file" accept="image/*" hidden>
+  <input type="file" id="a-doc-file" hidden>`;
+  renderPanel(); renderTop(); renderSheet();
+}
+
+/* ---------- sidebar ---------- */
+function renderPanel(): void {
+  const panel = document.getElementById('a-panel')!;
+  document.querySelectorAll<HTMLElement>('.adm-tab').forEach((b) => {
+    const on = b.dataset.tab === S.tab;
+    b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on));
+  });
+  if (S.tab === 'pages') panel.innerHTML = pagesPanel();
+  else if (S.tab === 'picture') panel.innerHTML = picturePanel();
+  else if (S.tab === 'files') panel.innerHTML = filesPanel();
+  else { panel.innerHTML = sitePanel(); }
+}
+
+function treeBtn(m: MenuItem): string {
+  const on = !!S.page && !!m.slug && m.slug === S.page.slug;
+  if (m.slug) return `<button class="tree-btn ${on ? 'on' : ''}" data-act="open" data-slug="${esc(m.slug)}">${esc(m.title)}</button>`;
+  if (m.href) return `<button class="tree-btn" data-act="edit-link" data-id="${esc(m.id)}" title="${esc(m.href)}">${esc(m.title)} <span class="tree-ext">${isExternal(m.href) ? '↗ link' : 'built-in'}</span></button>`;
+  return `<span class="tree-btn" style="cursor:default">${esc(m.title)}</span>`;
+}
+function pagesPanel(): string {
+  const inMenu = new Set<string>();
+  const walk = (ms: MenuItem[]) => ms.forEach((m) => { if (m.slug) inMenu.add(m.slug); if (m.children) walk(m.children); });
+  walk(S.site.menu);
+  const others = S.pages.filter((p) => p.type === 'page' && !inMenu.has(p.slug));
+  const articles = S.pages.filter((p) => p.type === 'article');
+  const item = (p: PageSummary) => `<div class="tree-item"><button class="tree-btn ${S.page?.slug === p.slug ? 'on' : ''}" data-act="open" data-slug="${esc(p.slug)}">${p.published ? '' : '🚫 '}${esc(p.title)}</button></div>`;
+  return `<div class="adm-group" style="margin-top:0">Website menu</div>
+    ${S.site.menu.map((m) => `<div class="tree-item">${treeBtn(m)}</div>${(m.children || []).length ? `<div class="tree-kids">${m.children!.map((c) => `<div class="tree-item">${treeBtn(c)}</div>`).join('')}</div>` : ''}`).join('')}
+    ${others.length ? `<div class="adm-group">Pages not in the menu</div>${others.map(item).join('')}` : ''}
+    <div class="adm-group" style="display:flex;justify-content:space-between;align-items:center">News articles (${articles.length}) <button class="adm-btn small" data-act="new-article">+ New</button></div>
+    ${articles.map(item).join('')}`;
+}
+function picturePanel(): string {
+  const p = S.page;
+  if (!p) return '<p class="hint">Open a page first to choose its picture.</p>';
+  const opt = (l: Layout, label: string, sub: string) => `<button class="layout-opt ${p.layout === l ? 'on' : ''}" data-act="layout" data-layout="${l}"><span>${label}</span><small>${sub}</small></button>`;
+  return `<h4>Page picture</h4><p class="hint">Where should this page’s main photo go?</p>
+    ${opt('header', '🖼️ Top banner', 'Classic')}${opt('background', '🌄 Full background', 'Modern')}${opt('left', '◧ Picture on left', 'Split')}${opt('right', '◨ Picture on right', 'Split')}${opt('none', '📄 No picture', 'Text only')}
+    <div style="margin-top:1rem;display:grid;gap:.5rem">
+      ${p.image ? `<img src="${esc(appUrl(p.image))}" alt="" style="width:100%;border-radius:12px;border:1px solid var(--line)">` : ''}
+      <button class="adm-btn" data-act="pick-photo">${p.image ? 'Change photo' : '+ Upload photo'}</button>
+      ${p.image ? '<button class="adm-btn danger" data-act="remove-photo">Remove photo</button>' : ''}
+    </div>
+    <p class="hint" style="margin-top:1rem">To place pictures <b>inside the text</b>, use <b>+ Picture</b> under the page.</p>${framingControls(p)}`;
+}
+const FOCI: [string, string][] = [['50% 10%', 'Top (keeps faces in view)'], ['50% 30%', 'Upper part'], ['50% 50%', 'Center'], ['50% 85%', 'Lower part']];
+function framingControls(p: Page): string {
+  if (!p.image) return '';
+  return `<div class="adm-group">Small preview cards</div><p class="hint">On the home page and News list this picture appears in a smaller frame.</p>
+    <label class="field">Show the picture<select data-fr="fit"><option value="cover" ${p.fit !== 'contain' ? 'selected' : ''}>Fill the frame (may trim edges)</option><option value="contain" ${p.fit === 'contain' ? 'selected' : ''}>Show the whole picture</option></select></label>
+    <label class="field">Keep this part visible<select data-fr="focus">${FOCI.map(([v, l]) => `<option value="${v}" ${(p.focus || '50% 30%') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+}
+function filesPanel(): string {
+  return `<h4>Public files &amp; downloads</h4><p class="hint">Anything uploaded here appears on the public <a href="${appUrl('/documents')}" target="_blank">Documents</a> page and can be linked from any page.</p>
+    <button class="adm-btn primary" data-act="upload-doc" style="width:100%;margin-bottom:.8rem">+ Upload a file (PDF, Word, Excel…)</button>
+    ${S.site.files.map((f, i) => `<div class="file-row"><span title="${esc(f.name)}">📄 ${esc(f.name)}</span><span style="display:flex;gap:.3rem;flex:none">
+      <button class="adm-btn small" data-act="insert-file" data-i="${i}">Insert</button><button class="adm-btn small danger" data-act="del-file" data-i="${i}">Remove</button></span></div>`).join('') || '<p class="hint">No files yet.</p>'}`;
+}
+function sitePanel(): string {
+  const s = S.site, h = s.home, f = s.footer;
+  const inp = (id: string, label: string, v: string, ta = false) => `<label class="field">${label}${ta ? `<textarea id="${id}" rows="4">${esc(v)}</textarea>` : `<input type="text" id="${id}" value="${esc(v)}">`}</label>`;
+  return `<h4>Colors &amp; look</h4>
+    ${THEMES.map(([k, n, g]) => `<button class="theme-opt ${s.theme === k ? 'on' : ''}" data-act="theme" data-theme="${k}"><span class="theme-dot" style="background:${g}"></span>${n}</button>`).join('')}
+    <div class="adm-group">Home page banner</div>
+    ${inp('s-badge', 'Small label', h.badge)}${inp('s-title', 'Headline', h.title)}${inp('s-text', 'Text', h.text, true)}${inp('s-cta', 'Button text', h.ctaText)}${inp('s-ctaurl', 'Button link', h.ctaUrl)}
+    <div class="adm-group">Donate button &amp; contact info</div>
+    ${inp('s-donate', 'Donate button link (header)', s.donateUrl)}${inp('s-phone', 'Phone', f.phone)}${inp('s-addr', 'Address', f.address)}${inp('s-hours', 'Hours', f.hours)}${inp('s-email', 'Email', f.email)}
+    <button class="adm-btn primary" data-act="save-site" style="width:100%">Save site settings</button>
+    <div class="adm-group">Contact form messages</div>
+    <button class="adm-btn" data-act="messages" style="width:100%">Show messages</button><div id="a-msgs" style="margin-top:.6rem"></div>`;
+}
+
+/* ---------- top bar & sheet ---------- */
+function pagePath(): string {
+  const p = S.page;
+  if (!p) return 'Nothing open';
+  if (p.type === 'article') return `News / ${p.title}`;
+  const f = findMenuItem(S.site.menu, (m) => m.slug === p.slug);
+  return f?.parent ? `${f.parent.title} / ${p.title}` : p.title;
+}
+function renderTop(): void {
+  const p = S.page;
+  document.getElementById('a-crumb')!.innerHTML = p ? `Editing: <b>${esc(pagePath())}</b>${S.dirty ? ' <span style="color:#b45309">• unsaved changes</span>' : ''}` : 'Choose a page on the left to start editing';
+  (document.getElementById('a-settings') as HTMLButtonElement).disabled = !p;
+  (document.getElementById('a-save') as HTMLButtonElement).disabled = !p;
+  const prev = document.getElementById('a-preview') as HTMLAnchorElement;
+  prev.href = appUrl(p ? (p.type === 'article' ? `/news/${p.slug}` : `/${p.slug}`) : '/');
+}
+
+function renderDashboard(): string {
+  const pages = S.pages.filter((x) => x.type === 'page');
+  const articles = S.pages.filter((x) => x.type === 'article');
+  const themeName = THEMES.find(([k]) => k === S.site.theme)?.[1] || S.site.theme;
+  return `<div class="adm-dash">
+    <section class="adm-dash-hero">
+      <div>
+        <p class="eyebrow" style="color:#fde68a">Foundation Studio</p>
+        <h2>Welcome back</h2>
+        <p class="adm-dash-sub">Manage Oak Brook Park District Foundation pages, news stories, photos, and public downloads. Active theme: <b>${esc(themeName)}</b>.</p>
+      </div>
+      <div class="adm-dash-stats">
+        <div class="adm-stat"><b>${pages.length}</b><span>Website pages</span></div>
+        <div class="adm-stat"><b>${articles.length}</b><span>News stories</span></div>
+        <div class="adm-stat"><b>${S.site.files.length}</b><span>Public files</span></div>
+      </div>
+    </section>
+
+    <div class="adm-quick-grid">
+      <button type="button" class="adm-qcard" data-act="new"><b>+ Create a New Page</b><span>Add a page and place it in the menu or submenu.</span></button>
+      <button type="button" class="adm-qcard" data-act="new-article"><b>+ Post a News Story</b><span>Share an event announcement, recap, or highlight.</span></button>
+      <button type="button" class="adm-qcard" data-act="tab" data-tab="files"><b>Upload Public Files</b><span>Add PDFs, flyers, or forms to Documents.</span></button>
+      <button type="button" class="adm-qcard" data-act="tab" data-tab="site"><b>Homepage &amp; Theme</b><span>Edit hero banner, colors, Donate link, or contact info.</span></button>
+    </div>
+
+    <div class="adm-dash-cols">
+      <div class="adm-dash-panel">
+        <div class="adm-dash-head"><h3>Key Website Pages</h3></div>
+        <div class="adm-dash-list">${pages.slice(0, 6).map((x) => `<button type="button" class="adm-dash-row" data-act="open" data-slug="${esc(x.slug)}"><span>${esc(x.title)}</span><small>Edit →</small></button>`).join('')}</div>
+      </div>
+      <div class="adm-dash-panel">
+        <div class="adm-dash-head"><h3>Latest News Stories</h3><button type="button" class="adm-btn small" data-act="new-article">+ New Story</button></div>
+        <div class="adm-dash-list">${articles.slice(0, 6).map((x) => `<button type="button" class="adm-dash-row" data-act="open" data-slug="${esc(x.slug)}"><span>${esc(x.title)}</span><small>Edit →</small></button>`).join('')}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderSheet(): void {
+  const body = document.getElementById('a-body')!;
+  const p = S.page;
+  hideFloating();
+  if (!p) { body.innerHTML = renderDashboard(); return; }
+  const L = p.image || p.layout === 'none' ? p.layout : p.layout;
+  const photo = L === 'header' || L === 'left' || L === 'right'
+    ? `<div class="sheet-photo" data-act="pick-photo" title="Click to change the picture">${p.image ? `<img src="${esc(appUrl(p.image))}" alt="">` : '<div class="photo-ph">+ Click to add a photo</div>'}</div>` : '';
+  const bgStyle = L === 'background' && p.image ? `style="background:linear-gradient(135deg,rgba(5,46,22,.7),rgba(21,128,61,.5)),url('${esc(appUrl(p.image))}') center/cover"` : '';
+  body.innerHTML = `<span class="adm-hint-pill">✨ Highlight any text to format it right where you are — click any button or picture to customize it.</span>
+    <div class="sheet layout-${L}" ${bgStyle}>${photo}
+      <div class="sheet-inner">
+        <input class="title-input" id="a-title" value="${esc(p.title)}" aria-label="Page title" placeholder="Page title">
+        <div class="doc-editor admin-canvas" id="a-editor" contenteditable="true" spellcheck="true" aria-label="Page content">${rewriteHtmlBase(p.html)}</div>
+        ${p.special === 'contact' ? '<p class="muted" style="font-size:.85rem">ℹ️ The contact form is added automatically below this text.</p>' : ''}
+        <div class="add-bar"><span>+ Add to page:</span>
+          <button class="adm-btn small pill" data-act="add-button">Button</button>
+          <button class="adm-btn small pill" data-act="add-picture">Picture</button>
+          <button class="adm-btn small pill" data-act="add-file">Downloadable file</button>
+          <button class="adm-btn small pill" data-act="add-callout">Info box</button>
+          <button class="adm-btn small pill" data-act="add-video">Video / embed</button>
+          <button class="adm-btn small pill" data-act="add-line">Divider</button></div>
+      </div></div>`;
+  lockInlineBlocks();
+}
+function lockInlineBlocks(): void {
+  editorEl()?.querySelectorAll('a.cms-btn, .file-chip, .embed-frame').forEach((n) => n.setAttribute('contenteditable', 'false'));
+}
+
+function captureEditor(): void {
+  const ed = editorEl();
+  if (!S.page || !ed) return;
+  const clone = ed.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
+  clone.querySelectorAll('.sel').forEach((n) => { n.classList.remove('sel'); if (!n.getAttribute('class')) n.removeAttribute('class'); });
+  S.page.html = BASE ? clone.innerHTML.replace(new RegExp(`(href|src)="${BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[^"]*)"`, 'gi'), '$1="$2"') : clone.innerHTML;
+  const t = document.getElementById('a-title') as HTMLInputElement | null;
+  if (t) S.page.title = t.value;
+}
+
+/* ---------- page actions ---------- */
+async function confirmLeave(): Promise<boolean> {
+  if (!S.dirty) return true;
+  return window.confirm('You have unsaved changes on this page. Leave without publishing?');
+}
+async function openPage(slug: string): Promise<void> {
+  if (!(await confirmLeave())) return;
+  try {
+    S.page = await api.page(slug);
+    S.dirty = false;
+    S.sel = null;
+    renderPanel(); renderTop(); renderSheet();
+  } catch { toast('Could not open that page.', 'err'); }
+}
+async function savePage(): Promise<void> {
+  if (!S.page) return;
+  captureEditor();
+  if (!S.page.title.trim()) { toast('Please give the page a title.', 'err'); return; }
+  const btn = document.getElementById('a-save') as HTMLButtonElement;
+  btn.disabled = true; btn.textContent = 'Publishing…';
+  try {
+    await api.savePage(S.page);
+    await api.saveSite(S.site);
+    const { html, ...sum } = S.page;
+    const i = S.pages.findIndex((x) => x.slug === sum.slug);
+    if (i >= 0) S.pages[i] = sum; else S.pages.push(sum);
+    S.dirty = false;
+    await S.invalidate();
+    toast('Published! The public website is updated.');
+  } catch (e: any) { toast(`Could not publish: ${e.message}`, 'err'); }
+  btn.disabled = false; btn.textContent = 'Publish';
+  renderTop(); renderPanel();
+}
+
+function locationOptions(): [string, string][] {
+  return [['none', 'Not in the menu'], ['top', 'Top-level menu bar'], ...S.site.menu.map((m) => [`sub:${m.id}`, `Submenu under → ${m.title}`] as [string, string])];
+}
+function applyLocation(slug: string, title: string, loc: string): void {
+  const found = findMenuItem(S.site.menu, (m) => m.slug === slug);
+  const keep: MenuItem = found?.item || { id: uid(), title, slug };
+  if (found) removeMenuItem(S.site, found.item.id);
+  if (loc === 'none') return;
+  if (loc === 'top') { S.site.menu.push(keep); return; }
+  const parent = S.site.menu.find((m) => `sub:${m.id}` === loc);
+  if (parent) { parent.children = parent.children || []; parent.children.push({ id: keep.id, title: keep.title, slug }); }
+}
+
+async function newPage(kind: 'page' | 'article'): Promise<void> {
+  if (!(await confirmLeave())) return;
+  const r = await modal({
+    title: kind === 'page' ? 'Create a new page' : 'Create a news article',
+    fields: [
+      { key: 'title', label: 'Title', type: 'text', placeholder: kind === 'page' ? 'e.g., Fall Harvest Festival 2027' : 'e.g., Summer Concert Series Recap' },
+      ...(kind === 'page' ? [{ key: 'loc', label: 'Where should it appear in the menu?', type: 'select' as const, value: 'top', options: locationOptions() }] : []),
+    ],
+    ok: 'Create',
+  });
+  if (!r) return;
+  const title = r.values.title.trim();
+  if (!title) { toast('Please enter a title.', 'err'); return; }
+  let slug = slugify(title);
+  const taken = (s: string) => RESERVED.has(s) || S.pages.some((p) => p.slug === s);
+  let n = 2; const base = slug;
+  while (taken(slug)) slug = `${base}-${n++}`;
+  const page: Page = { slug, type: kind, title, html: '<p>Start typing here…</p>', layout: 'none', image: null, published: true, order: kind === 'article' ? -1 : undefined, summary: '' };
+  try {
+    await api.savePage(page);
+    if (kind === 'page') { applyLocation(slug, title, r.values.loc); await api.saveSite(S.site); }
+    const { html, ...sum } = page;
+    S.pages.push(sum);
+    S.page = page; S.dirty = false;
+    await S.invalidate();
+    S.tab = 'pages';
+    renderPanel(); renderTop(); renderSheet();
+    toast('Page created — start typing!');
+    (editorEl() as HTMLElement | null)?.focus();
+  } catch (e: any) { toast(`Could not create page: ${e.message}`, 'err'); }
+}
+
+async function pageSettings(): Promise<void> {
+  const p = S.page; if (!p) return;
+  captureEditor();
+  const found = findMenuItem(S.site.menu, (m) => m.slug === p.slug);
+  const loc = !found ? 'none' : found.parent ? `sub:${found.parent.id}` : 'top';
+  const fields: Field[] = [
+    { key: 'vis', label: 'Visibility', type: 'select', value: p.published ? 'yes' : 'no', options: [['yes', 'Visible to the public'], ['no', 'Hidden (draft)']] },
+    ...(p.type === 'page' ? [{ key: 'loc', label: 'Menu location', type: 'select' as const, value: loc, options: locationOptions() },
+      { key: 'mt', label: 'Menu text', type: 'text' as const, value: found?.item.title || p.title }] : [{ key: 'sum', label: 'Short summary (shown on the News list)', type: 'textarea' as const, value: p.summary || '' }]),
+  ];
+  const r = await modal({ title: 'Page settings', fields, ok: 'Apply', extra: [
+    ...(p.type === 'page' && found ? [{ key: 'up', label: '↑ Move up' }, { key: 'down', label: '↓ Move down' }] : []),
+    { key: 'delete', label: 'Delete page', danger: true }] });
+  if (!r) return;
+  if (r.action === 'delete') {
+    if (!window.confirm(`Delete "${p.title}" permanently? This cannot be undone.`)) return;
+    try {
+      await api.deletePage(p.slug);
+      removeMenuItem(S.site, found?.item.id || '');
+      if (p.type === 'page') await api.saveSite(S.site);
+      S.pages = S.pages.filter((x) => x.slug !== p.slug);
+      S.page = null; S.dirty = false;
+      await S.invalidate();
+      renderPanel(); renderTop(); renderSheet();
+      toast('Page deleted.');
+    } catch (e: any) { toast(e.message, 'err'); }
+    return;
+  }
+  if (r.action === 'up' || r.action === 'down') {
+    const list = found!.parent ? found!.parent.children! : S.site.menu;
+    const i = list.findIndex((m) => m.id === found!.item.id);
+    const j = r.action === 'up' ? i - 1 : i + 1;
+    if (j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; }
+    S.dirty = true; renderPanel(); renderTop(); toast('Order changed — click Publish to save.');
+    return;
+  }
+  p.published = r.values.vis === 'yes';
+  if (p.type === 'page') {
+    if (r.values.loc !== loc) applyLocation(p.slug, r.values.mt || p.title, r.values.loc);
+    const again = findMenuItem(S.site.menu, (m) => m.slug === p.slug);
+    if (again && r.values.mt) again.item.title = r.values.mt;
+  } else p.summary = r.values.sum || '';
+  S.dirty = true; renderPanel(); renderTop();
+  toast('Settings applied — click Publish to save.');
+}
+
+/* ---------- uploads ---------- */
+function pickFile(id: string, onFile: (f: File) => Promise<void>): void {
+  const input = document.getElementById(id) as HTMLInputElement;
+  input.value = '';
+  input.onchange = async () => { const f = input.files?.[0]; if (f) { try { await onFile(f); } catch (e: any) { toast(`Upload failed: ${e.message}`, 'err'); } } };
+  input.click();
+}
+async function uploadPhoto(f: File): Promise<void> {
+  toast('Uploading photo…');
+  const dims = await new Promise<{ w: number; h: number }>((res) => {
+    const i = new Image();
+    i.onload = () => res({ w: i.naturalWidth, h: i.naturalHeight });
+    i.onerror = () => res({ w: 4, h: 3 });
+    i.src = URL.createObjectURL(f);
+  });
+  const aspect = Math.round((dims.w / dims.h) * 1000) / 1000;
+  const { url } = await api.upload(f);
+  captureEditor();
+  S.page!.image = url;
+  S.page!.imgAspect = aspect;
+  S.page!.fit = aspect >= 2.0 || aspect <= 1.05 ? 'contain' : 'cover'; // wide banners, flyers and portraits are shown whole
+  S.page!.focus = '50% 30%';
+  if (S.page!.layout === 'none') S.page!.layout = 'header';
+  S.dirty = true;
+  renderPanel(); renderTop(); renderSheet();
+  toast('Photo added.');
+}
+
+/* ---------- inserting content ---------- */
+function insertHtml(html: string): HTMLElement | null {
+  const ed = editorEl(); if (!ed) return null;
+  ed.focus();
+  const sel = window.getSelection()!;
+  if (S.sel && ed.contains(S.sel.commonAncestorContainer)) { sel.removeAllRanges(); sel.addRange(S.sel); }
+  else { const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
+  const id = `ins-${Date.now()}`;
+  document.execCommand('insertHTML', false, html.replace('<!--ID-->', `id="${id}"`));
+  S.dirty = true; renderTop();
+  const el = document.getElementById(id) as HTMLElement | null;
+  lockInlineBlocks();
+  return el;
+}
+const btnStyle = (b: { style: string; bg1: string; bg2: string; text: string; size: string; radius: string }) => {
+  const pad: Record<string, string> = { sm: '7px 16px', md: '11px 24px', lg: '14px 32px' };
+  const fs: Record<string, string> = { sm: '13px', md: '15px', lg: '17px' };
+  const light = b.text === 'light';
+  const base = `padding:${pad[b.size]};font-size:${fs[b.size]};border-radius:${b.radius};`;
+  if (b.style === 'gradient') return `${base}background:linear-gradient(135deg,${b.bg1},${b.bg2});color:${light ? '#ffffff' : '#0f172a'};border:0;box-shadow:0 10px 20px -6px ${b.bg1}99`;
+  if (b.style === 'solid') return `${base}background:${b.bg1};color:${light ? '#ffffff' : '#0f172a'};border:0;box-shadow:0 6px 14px rgba(15,23,42,.18)`;
+  return `${base}background:transparent;color:${b.bg1};border:2px solid ${b.bg1};box-shadow:none`;
+};
+function addButton(): void {
+  const cs = getComputedStyle(document.documentElement);
+  const a = cs.getPropertyValue('--accent').trim() || '#d97706';
+  const a2 = cs.getPropertyValue('--accent-2').trim() || '#f59e0b';
+  const d = { style: 'gradient', bg1: a, bg2: a2, text: 'light', size: 'md', radius: '999px' };
+  const el = insertHtml(`<p><a <!--ID--> class="cms-btn" href="${S.site.donateUrl}" target="_blank" rel="noopener" data-style="gradient" data-bg1="${d.bg1}" data-bg2="${d.bg2}" data-text="light" data-size="md" data-radius="999px" style="${btnStyle(d)}">Donate Now ↗</a></p><p><br></p>`);
+  if (el) openButtonPop(el as HTMLAnchorElement);
+}
+
+async function addFileLink(i?: number): Promise<void> {
+  let idx = i;
+  if (idx === undefined) {
+    if (!S.site.files.length) { toast('Upload a file first (Files tab).', 'err'); S.tab = 'files'; renderPanel(); return; }
+    const r = await modal({ title: 'Insert a downloadable file', fields: [{ key: 'f', label: 'Which file?', type: 'select', options: S.site.files.map((f, k) => [String(k), f.name]) }], ok: 'Insert' });
+    if (!r) return; idx = Number(r.values.f);
+  }
+  const f = S.site.files[idx];
+  insertHtml(`<p><a <!--ID--> class="file-chip" href="${esc(f.url)}" download>📄 ${esc(f.name)} · Download ↓</a></p><p><br></p>`);
+}
+async function addVideo(): Promise<void> {
+  const r = await modal({ title: 'Embed a video or form', note: 'Paste a YouTube link or the address of an embedded donation form.', fields: [{ key: 'u', label: 'Link', type: 'text', placeholder: 'https://www.youtube.com/watch?v=…' }], ok: 'Embed' });
+  if (!r || !r.values.u.trim()) return;
+  let url = r.values.u.trim();
+  const yt = url.match(/(?:youtu\.be\/|v=)([\w-]{11})/);
+  if (yt) url = `https://www.youtube.com/embed/${yt[1]}`;
+  if (!isExternal(url)) { toast('Please paste a full https:// link.', 'err'); return; }
+  insertHtml(`<div class="embed-frame"><iframe src="${esc(url)}" title="Embedded content" loading="lazy" allowfullscreen style="width:100%;${yt ? 'aspect-ratio:16/9' : 'height:700px'};border:0;border-radius:16px"></iframe></div><p><br></p>`);
+}
+
+/* ---------- floating toolbars ---------- */
+function buildToolbar(): void {
+  tbar.innerHTML = `
+    <select data-tb="block" aria-label="Text style"><option value="P">Paragraph</option><option value="H2">Heading</option><option value="H3">Subheading</option></select>
+    <select data-tb="font" aria-label="Font style">${FONTS.map(([n, v]) => `<option value="${v}">${n}</option>`).join('')}</select>
+    <span class="px" title="Exact size in pixels"><button type="button" class="tb" data-tb="pxdown" aria-label="Smaller">−</button><input id="px" type="number" min="8" max="96" value="16" aria-label="Font size in pixels"><small>px</small><button type="button" class="tb" data-tb="pxup" aria-label="Larger">+</button></span>
+    <span class="tb-sep"></span>
+    <button type="button" class="tb" data-cmd="bold" title="Bold"><b>B</b></button>
+    <button type="button" class="tb" data-cmd="italic" title="Italic"><i>I</i></button>
+    <button type="button" class="tb" data-cmd="underline" title="Underline"><u>U</u></button>
+    <span class="tb-sep"></span>
+    ${COLORS.map((c) => `<button type="button" class="sw" data-color="${c}" style="background:${c}" title="Text color ${c}" aria-label="Text color ${c}"></button>`).join('')}
+    <input type="color" data-tb="color" value="#14532d" title="Any color" aria-label="Pick any text color">
+    <span class="tb-sep"></span>
+    <button type="button" class="tb" data-cmd="justifyLeft" title="Align left">⯇</button>
+    <button type="button" class="tb" data-cmd="justifyCenter" title="Center">☰</button>
+    <button type="button" class="tb" data-cmd="justifyRight" title="Align right">⯈</button>
+    <button type="button" class="tb" data-cmd="insertUnorderedList" title="Bulleted list">• List</button>
+    <button type="button" class="tb" data-cmd="insertOrderedList" title="Numbered list">1. List</button>
+    <button type="button" class="tb" data-tb="link" title="Add link">🔗</button>
+    <button type="button" class="tb" data-cmd="removeFormat" title="Clear formatting">Tx</button>`;
+  tbar.addEventListener('mousedown', (e) => {
+    const t = e.target as HTMLElement;
+    if (!/^(SELECT|INPUT|OPTION)$/.test(t.tagName)) e.preventDefault(); // keep the text selected
+  });
+  tbar.addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('button,.sw');
+    if (!t) return;
+    if (t.dataset.cmd) return exec(t.dataset.cmd);
+    if (t.dataset.color) return exec('foreColor', t.dataset.color);
+    if (t.dataset.tb === 'pxup') return stepPx(2);
+    if (t.dataset.tb === 'pxdown') return stepPx(-2);
+    if (t.dataset.tb === 'link') return void addLink();
+  });
+  tbar.addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement | HTMLSelectElement;
+    if (t.dataset.tb === 'font') exec('fontName', t.value);
+    else if (t.dataset.tb === 'block') exec('formatBlock', t.value);
+    else if (t.dataset.tb === 'color') exec('foreColor', t.value);
+    else if (t.id === 'px') window.setTimeout(() => applyPx(Number(t.value)), 0);
+  });
+  tbar.addEventListener('keydown', (e) => {
+    if ((e.target as HTMLElement).id === 'px' && e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation();
+      const v = Number((e.target as HTMLInputElement).value);
+      window.setTimeout(() => applyPx(v), 0);
+    }
+  });
+}
+function restore(): void {
+  const ed = editorEl();
+  if (!S.sel || !ed) return;
+  ed.focus();
+  const sel = window.getSelection()!;
+  sel.removeAllRanges(); sel.addRange(S.sel);
+}
+function exec(cmd: string, val?: string): void {
+  restore();
+  document.execCommand('styleWithCSS', false, 'true');
+  document.execCommand(cmd, false, val);
+  S.dirty = true; renderTop();
+  const sel = window.getSelection(); if (sel?.rangeCount) { S.sel = sel.getRangeAt(0).cloneRange(); placeToolbar(S.sel); }
+}
+function applyPx(px: number): void {
+  suppressEnterUntil = Date.now() + 600; // the Enter key that confirmed the size must not also split the paragraph
+  const size = Math.max(8, Math.min(96, Math.round(px) || 16));
+  (document.getElementById('px') as HTMLInputElement).value = String(size);
+  restore();
+  document.execCommand('styleWithCSS', false, 'false');
+  document.execCommand('fontSize', false, '7');
+  const ed = editorEl()!;
+  ed.querySelectorAll<HTMLElement>('font[size="7"]').forEach((f) => {
+    const span = document.createElement('span');
+    span.style.fontSize = `${size}px`;
+    while (f.firstChild) span.appendChild(f.firstChild);
+    f.replaceWith(span);
+  });
+  S.dirty = true; renderTop();
+}
+function stepPx(d: number): void { applyPx((Number((document.getElementById('px') as HTMLInputElement).value) || 16) + d); }
+async function addLink(): Promise<void> {
+  const saved = S.sel;
+  const r = await modal({ title: 'Add a link', fields: [
+    { key: 'preset', label: 'Quick pick (donation forms & shops)', type: 'select', options: [['', 'Type my own link below…'], ...S.site.linkPresets.map((p) => [p.url, p.label] as [string, string])] },
+    { key: 'url', label: 'Link address', type: 'text', placeholder: 'https://… or /contact' }], ok: 'Add link' });
+  if (!r) return;
+  const url = (r.values.url.trim() || r.values.preset).trim();
+  if (!url) return;
+  S.sel = saved;
+  exec('createLink', url);
+  editorEl()?.querySelectorAll<HTMLAnchorElement>(`a[href="${CSS.escape(url)}"]`).forEach((a) => { if (isExternal(url)) { a.target = '_blank'; a.rel = 'noopener'; } });
+}
+function placeToolbar(r: Range): void {
+  const rect = r.getBoundingClientRect();
+  if (!rect.width && !rect.height) return;
+  tbar.hidden = false;
+  const b = tbar.getBoundingClientRect();
+  let top = rect.top - b.height - 10;
+  if (top < 8) top = rect.bottom + 10;
+  const left = Math.max(8, Math.min(window.innerWidth - b.width - 8, rect.left + rect.width / 2 - b.width / 2));
+  tbar.style.top = `${top}px`; tbar.style.left = `${left}px`;
+}
+function hideFloating(): void { if (tbar) tbar.hidden = true; closePop(); }
+function closePop(): void {
+  if (pop) pop.hidden = true;
+  S?.btn?.classList.remove('sel'); S?.img?.classList.remove('sel');
+  if (S) { S.btn = null; S.img = null; }
+}
+function placePop(anchor: HTMLElement): void {
+  pop.hidden = false;
+  const r = anchor.getBoundingClientRect(), b = pop.getBoundingClientRect();
+  let top = r.bottom + 10;
+  if (top + b.height > window.innerHeight - 8) top = Math.max(8, r.top - b.height - 10);
+  pop.style.top = `${top}px`;
+  pop.style.left = `${Math.max(8, Math.min(window.innerWidth - b.width - 8, r.left))}px`;
+}
+
+/* ---------- button popover ---------- */
+function openButtonPop(btn: HTMLAnchorElement): void {
+  closePop(); tbar.hidden = true;
+  S.btn = btn; btn.classList.add('sel');
+  const d = btn.dataset;
+  pop.innerHTML = `<div class="pop-head">Edit button <button class="tb" data-p="close" aria-label="Close">✕</button></div>
+    <label>Button text<input type="text" data-f="text" value="${esc(btn.textContent?.replace(/\s*↗$/, '') || '')}"></label>
+    <label>Quick pick link<select data-f="preset"><option value="">Choose a donation form / shop…</option>${S.site.linkPresets.map((p) => `<option value="${esc(p.url)}">${esc(p.label)}</option>`).join('')}</select></label>
+    <label>Link address<input type="text" data-f="url" value="${esc(btn.getAttribute('href') || '')}"></label>
+    <div class="row"><label>Style<select data-f="style"><option value="gradient">Gradient</option><option value="solid">Solid</option><option value="outline">Outline</option></select></label>
+      <label>Size<select data-f="size"><option value="sm">Small</option><option value="md">Medium</option><option value="lg">Large</option></select></label>
+      <label>Shape<select data-f="radius"><option value="999px">Pill</option><option value="10px">Rounded</option><option value="2px">Square</option></select></label></div>
+    <div class="row"><label>Colors<span class="row"><input type="color" data-f="bg1" value="${esc(d.bg1 || '#d97706')}"><input type="color" data-f="bg2" value="${esc(d.bg2 || '#f59e0b')}"></span></label>
+      <label>Text<select data-f="text-c"><option value="light">White text</option><option value="dark">Dark text</option></select></label></div>
+    <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delete">Delete button</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
+  const set = (f: string, v: string) => ((pop.querySelector(`[data-f="${f}"]`) as HTMLSelectElement).value = v);
+  set('style', d.style || 'gradient'); set('size', d.size || 'md'); set('radius', d.radius || '999px'); set('text-c', d.text || 'light');
+  placePop(btn);
+}
+function updateButton(): void {
+  const b = S.btn; if (!b) return;
+  const g = (f: string) => (pop.querySelector(`[data-f="${f}"]`) as HTMLInputElement).value;
+  const cfg = { style: g('style'), bg1: g('bg1'), bg2: g('bg2'), text: g('text-c'), size: g('size'), radius: g('radius') };
+  const ext = isExternal(g('url'));
+  b.textContent = (g('text') || 'Button') + (ext ? ' ↗' : '');
+  b.setAttribute('href', g('url') || '#');
+  if (ext) { b.target = '_blank'; b.rel = 'noopener'; } else { b.removeAttribute('target'); b.removeAttribute('rel'); }
+  Object.assign(b.dataset, { style: cfg.style, bg1: cfg.bg1, bg2: cfg.bg2, text: cfg.text, size: cfg.size, radius: cfg.radius });
+  b.setAttribute('style', btnStyle(cfg));
+  S.dirty = true; renderTop();
+}
+
+/* ---------- picture popover ---------- */
+function openImagePop(img: HTMLImageElement): void {
+  closePop(); tbar.hidden = true;
+  S.img = img; img.classList.add('sel');
+  const w = img.style.width || '100%';
+  const al = img.style.float === 'left' ? 'left' : img.style.float === 'right' ? 'right' : img.style.margin?.includes('auto') ? 'center' : 'none';
+  pop.innerHTML = `<div class="pop-head">Edit picture <button class="tb" data-p="close" aria-label="Close">✕</button></div>
+    <label>Size<select data-i="w">${['25%', '33%', '50%', '75%', '100%'].map((x) => `<option ${x === w ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label>Position<select data-i="al"><option value="none">Normal (own line)</option><option value="center">Centered</option><option value="left">Left, text wraps</option><option value="right">Right, text wraps</option></select></label>
+    <label>Describe the picture (for screen readers)<input type="text" data-i="alt" value="${esc(img.alt)}"></label>
+    <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delimg">Delete picture</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
+  (pop.querySelector('[data-i="al"]') as HTMLSelectElement).value = al;
+  placePop(img);
+}
+function updateImage(): void {
+  const i = S.img; if (!i) return;
+  const g = (k: string) => (pop.querySelector(`[data-i="${k}"]`) as HTMLInputElement).value;
+  i.style.width = g('w'); i.alt = g('alt');
+  i.style.float = ''; i.style.margin = '';
+  const al = g('al');
+  if (al === 'center') { i.style.display = 'block'; i.style.margin = '1rem auto'; }
+  else if (al === 'left' || al === 'right') { i.style.float = al; i.style.margin = al === 'left' ? '.3rem 1.2rem .8rem 0' : '.3rem 0 .8rem 1.2rem'; i.style.display = ''; }
+  else i.style.display = '';
+  S.dirty = true; renderTop();
+}
+
+/* ---------- global wiring ---------- */
+function bindGlobals(): void {
+  if (globalsBound) return;
+  globalsBound = true;
+  const root = () => S.root;
+
+  document.addEventListener('beforeinput', (e) => {
+    if (Date.now() < suppressEnterUntil && (e as InputEvent).inputType === 'insertParagraph') e.preventDefault();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.target as HTMLElement)?.id === 'px') suppressEnterUntil = Date.now() + 600;
+    else if (e.key === 'Enter' && Date.now() < suppressEnterUntil && editorEl()?.contains(e.target as Node)) e.preventDefault();
+  }, true);
+  document.addEventListener('selectionchange', () => {
+    const ed = editorEl();
+    if (!ed || !document.body.classList.contains('admin-mode')) return;
+    if (tbar.contains(document.activeElement) || pop.contains(document.activeElement)) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    if (!ed.contains(r.commonAncestorContainer)) return;
+    S.sel = r.cloneRange();
+    if (r.collapsed) { if (!pop.hidden) return; tbar.hidden = true; return; }
+    if (!pop.hidden) closePop();
+    placeToolbar(r);
+  });
+  document.addEventListener('mousedown', (e) => {
+    const t = e.target as HTMLElement;
+    if (tbar && !tbar.hidden && !tbar.contains(t) && !editorEl()?.contains(t)) tbar.hidden = true;
+    if (pop && !pop.hidden && !pop.contains(t) && !t.closest('a.cms-btn') && !(t instanceof HTMLImageElement)) closePop();
+  });
+  window.addEventListener('scroll', () => { if (S?.sel && tbar && !tbar.hidden) placeToolbar(S.sel); }, true);
+  window.addEventListener('beforeunload', (e) => { if (S?.dirty && document.body.classList.contains('admin-mode')) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('keydown', (e) => {
+    if (!document.body.classList.contains('admin-mode')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void savePage(); }
+  });
+  document.addEventListener('input', (e) => {
+    const t = e.target as HTMLElement;
+    if (!document.body.classList.contains('admin-mode')) return;
+    if (t.id === 'a-editor' || t.id === 'a-title') { if (!S.dirty) { S.dirty = true; renderTop(); } }
+    if (pop.contains(t)) {
+      const f = (t as HTMLElement).dataset.f;
+      if (f === 'preset') { if ((t as HTMLSelectElement).value) { (pop.querySelector('[data-f="url"]') as HTMLInputElement).value = (t as HTMLSelectElement).value; } }
+      if (S.btn) updateButton(); else if (S.img) updateImage();
+    }
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target as HTMLSelectElement;
+    if (t?.dataset?.fr && S.page) {
+      if (t.dataset.fr === 'fit') S.page.fit = t.value as 'cover' | 'contain'; else S.page.focus = t.value;
+      S.dirty = true; renderTop(); toast('Picture framing changed — click Publish to save.');
+      return;
+    }
+    if (pop?.contains(e.target as Node)) { if (S.btn) updateButton(); else if (S.img) updateImage(); }
+  });
+  pop?.addEventListener('click', () => {});
+  document.addEventListener('click', (e) => {
+    if (!document.body.classList.contains('admin-mode')) return;
+    const t = e.target as HTMLElement;
+    const p = t.closest<HTMLElement>('[data-p]');
+    if (p && pop.contains(p)) {
+      if (p.dataset.p === 'close') closePop();
+      if (p.dataset.p === 'delete' && S.btn) { S.btn.closest('p')?.remove() ?? S.btn.remove(); S.dirty = true; closePop(); renderTop(); }
+      if (p.dataset.p === 'delimg' && S.img) { S.img.remove(); S.dirty = true; closePop(); renderTop(); }
+      return;
+    }
+    const ed = editorEl();
+    if (ed && ed.contains(t)) {
+      const b = t.closest<HTMLAnchorElement>('a.cms-btn');
+      if (b) { e.preventDefault(); openButtonPop(b); return; }
+      if (t instanceof HTMLImageElement) { e.preventDefault(); openImagePop(t); return; }
+      const fc = t.closest<HTMLElement>('.file-chip');
+      if (fc) { e.preventDefault(); void (async () => { const r = await modal({ title: 'Downloadable file', fields: [], ok: 'Keep', extra: [{ key: 'rm', label: 'Remove from page', danger: true }] }); if (r?.action === 'rm') { fc.closest('p')?.remove(); S.dirty = true; renderTop(); } })(); return; }
+    }
+    const el = t.closest<HTMLElement>('[data-act]');
+    if (!el || !root().contains(el)) return;
+    void act(el);
+  });
+}
+
+async function act(el: HTMLElement): Promise<void> {
+  const a = el.dataset.act!;
+  switch (a) {
+    case 'tab': S.tab = el.dataset.tab as Tab; renderPanel(); break;
+    case 'open': await openPage(el.dataset.slug!); break;
+    case 'new': await newPage('page'); break;
+    case 'new-article': await newPage('article'); break;
+    case 'save': await savePage(); break;
+    case 'settings': await pageSettings(); break;
+    case 'layout': if (S.page) { captureEditor(); S.page.layout = el.dataset.layout as Layout; S.dirty = true; renderPanel(); renderTop(); renderSheet(); if (S.page.layout !== 'none' && !S.page.image) toast('Now upload a photo for this layout.'); } break;
+    case 'pick-photo': pickFile('a-photo-file', uploadPhoto); break;
+    case 'remove-photo': if (S.page) { captureEditor(); S.page.image = null; S.dirty = true; renderPanel(); renderTop(); renderSheet(); } break;
+    case 'add-button': addButton(); break;
+    case 'add-picture': pickFile('a-img-file', async (f) => { toast('Uploading picture…'); const { url } = await api.upload(f); insertHtml(`<p><img <!--ID--> src="${appUrl(url)}" alt="" style="width:50%;border-radius:14px"></p>`); toast('Picture added — click it to resize or move it.'); }); break;
+    case 'add-file': await addFileLink(); break;
+    case 'insert-file': await addFileLink(Number(el.dataset.i)); break;
+    case 'add-callout': insertHtml('<div class="callout"><b>Highlight:</b> type important dates or details here.</div><p><br></p>'); break;
+    case 'add-video': await addVideo(); break;
+    case 'add-line': insertHtml('<hr><p><br></p>'); break;
+    case 'upload-doc': pickFile('a-doc-file', async (f) => {
+      toast('Uploading file…');
+      const { url } = await api.upload(f);
+      const ext = (f.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 4);
+      S.site.files.unshift({ name: f.name, url, size: formatBytes(f.size), type: ext });
+      await api.saveSite(S.site); await S.invalidate();
+      renderPanel(); toast('File uploaded — it is now public.');
+    }); break;
+    case 'del-file': {
+      const f = S.site.files[Number(el.dataset.i)];
+      if (f && window.confirm(`Remove "${f.name}" from the website? Pages that link to it will stop working.`)) { S.site.files.splice(Number(el.dataset.i), 1); await api.saveSite(S.site); await S.invalidate(); renderPanel(); }
+      break;
+    }
+    case 'theme': S.site.theme = el.dataset.theme as Site['theme']; document.documentElement.dataset.theme = S.site.theme; await api.saveSite(S.site); await S.invalidate(); renderPanel(); toast('Colors updated on the public site.'); break;
+    case 'save-site': {
+      const v = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+      Object.assign(S.site.home, { badge: v('s-badge'), title: v('s-title'), text: v('s-text'), ctaText: v('s-cta'), ctaUrl: v('s-ctaurl') });
+      S.site.donateUrl = v('s-donate');
+      Object.assign(S.site.footer, { phone: v('s-phone'), address: v('s-addr'), hours: v('s-hours'), email: v('s-email') });
+      await api.saveSite(S.site); await S.invalidate(); toast('Site settings saved.'); break;
+    }
+    case 'messages': {
+      const box = document.getElementById('a-msgs')!;
+      try {
+        const m = await api.messages();
+        box.innerHTML = m.length ? m.map((x) => `<div class="msg-item"><b>${esc(x.name)}</b> · <a href="mailto:${esc(x.email)}">${esc(x.email)}</a>${x.phone ? ` · ${esc(x.phone)}` : ''}<small>${esc(x.received || '')}</small>${esc(x.comments)}</div>`).join('') : '<p class="hint">No messages yet.</p>';
+      } catch { box.textContent = 'Could not load messages.'; }
+      break;
+    }
+    case 'edit-link': {
+      const f = findMenuItem(S.site.menu, (m) => m.id === el.dataset.id)?.item;
+      if (!f) break;
+      const r = await modal({ title: 'Menu link', fields: [{ key: 't', label: 'Menu text', type: 'text', value: f.title }, { key: 'u', label: 'Link address', type: 'text', value: f.href }], ok: 'Save', extra: [{ key: 'rm', label: 'Remove from menu', danger: true }] });
+      if (!r) break;
+      if (r.action === 'rm') removeMenuItem(S.site, f.id); else { f.title = r.values.t || f.title; f.href = r.values.u || f.href; }
+      await api.saveSite(S.site); await S.invalidate(); renderPanel(); toast('Menu updated.');
+      break;
+    }
+  }
+}

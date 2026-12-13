@@ -1,0 +1,194 @@
+{
+  "name": "Oak Brook Park District Foundation",
+  "theme": "parkland",
+  "donateUrl": "https://secure.lglforms.com/form_engine/s/JI-Aie6JpK1rISYo6gh0Xw",
+  "home": {
+    "badge": "Featured Campaign • Raise It for Rao",
+    "title": "Support Our Outdoor Pickleball Courts & Oak Brook Parks",
+    "text": "The Oak Brook Park District Foundation is committed to assisting the Oak Brook Park District by securing philanthropic support on its behalf to enhance the use, growth and preservation of parks, open lands, facilities, and programs.",
+    "ctaText": "Learn More & Donate",
+    "ctaUrl": "/news/raise-it-rao-community-vision-taking-shape",
+    "image": null,
+    "featured": [
+      {
+        "slug": "universal-playground",
+        "label": "Universal Play",
+        "blurb": "A barrier-free playground with a dual-track zip line and a poured-in-place baseball diamond so every child can play side by side."
+      },
+      {
+        "slug": "apparao-rao-memorial-fund",
+        "label": "Active Campaign",
+        "blurb": "Help complete Oak Brook’s outdoor pickleball courts in honor of Apparao (Rao) Devata."
+      },
+      {
+        "slug": "oak-leaf-legacy-philanthopy-rocks",
+        "label": "Youth Philanthropy",
+        "blurb": "Teaching tomorrow’s philanthropists the power of time, talent, and treasure."
+      }
+    ]
+  },
+  "menu": [
+    {
+      "id": "m-home",
+      "title": "Home",
+      "href": "/"
+    },
+    {
+      "id": "m-impact",
+      "title": "Community Impact",
+      "children": [
+        {
+          "id": "m-oll",
+          "title": "Oak Leaf Legacy",
+          "slug": "oak-leaf-legacy-philanthopy-rocks"
+        },
+        {
+          "id": "m-light",
+          "title": "How We Light the Way",
+          "slug": "how-we-light-way"
+        },
+        {
+          "id": "m-athlete",
+          "title": "Athlete of the Year",
+          "slug": "athlete-year"
+        },
+        {
+          "id": "m-dean",
+          "title": "Dean Nature Sanctuary",
+          "slug": "dean-nature-sanctuary"
+        },
+        {
+          "id": "m-up",
+          "title": "Universal Playground",
+          "slug": "universal-playground"
+        }
+      ]
+    },
+    {
+      "id": "m-give",
+      "title": "Ways to Give Back",
+      "slug": "ways-give-back",
+      "children": [
+        {
+          "id": "m-give-main",
+          "title": "Ways to Give Back",
+          "slug": "ways-give-back"
+        },
+        {
+          "id": "m-swim",
+          "title": "Swim Central Video Display",
+          "href": "https://secure.lglforms.com/form_engine/s/cs7uPgOwbZ2BnlxAVJxHsQ?t=1750356485"
+        },
+        {
+          "id": "m-shop",
+          "title": "Park Shop",
+          "href": "https://teamlocker.squadlocker.com/#/lockers/oak-brook-park-district-foundation-store-front-2029319"
+        },
+        {
+          "id": "m-rao",
+          "title": "Apparao (Rao) Memorial Fund",
+          "slug": "apparao-rao-memorial-fund"
+        },
+        {
+          "id": "m-comm",
+          "title": "Commemorative Program",
+          "slug": "commemorative-program"
+        }
+      ]
+    },
+    {
+      "id": "m-projects",
+      "title": "Projects",
+      "slug": "proposed-projects-foundation-funding"
+    },
+    {
+      "id": "m-news",
+      "title": "News",
+      "href": "/news"
+    },
+    {
+      "id": "m-faq",
+      "title": "FAQs",
+      "slug": "faq"
+    },
+    {
+      "id": "m-about",
+      "title": "About",
+      "slug": "about"
+    },
+    {
+      "id": "m-contact",
+      "title": "Contact",
+      "slug": "contact"
+    }
+  ],
+  "board": [
+    "Lisa Giangrande",
+    "Anthony Hui",
+    "Anna Kamilis",
+    "Richard Knitter",
+    "Kurt Wagner",
+    "Vivek Mohan"
+  ],
+  "footer": {
+    "address": "1450 Forest Gate Road, Oak Brook, Illinois 60523",
+    "phone": "(630) 645-9521",
+    "hours": "Monday - Friday 8:30am - 5pm",
+    "ein": "45-2428995",
+    "email": "rjones@obparks.org",
+    "facebook": "https://www.facebook.com/obparksfoundation/",
+    "parentName": "Oak Brook Park District",
+    "parentUrl": "http://www.obparks.org"
+  },
+  "honey": {
+    "title": "Oh! Bee Parks Honey",
+    "text": "OH! Bee Parks Honey is 100% raw, all-natural, and harvested from the Dean Nature Sanctuary Apiary in Oak Brook, IL. Rich in antioxidants, it supports heart health, reduces inflammation, and boosts immunity—grab yours today at the Family Recreation Center Check-in Desk!",
+    "image": "/sites/default/files/images/Oh%20Bee%20Parks%20Honey.jpg"
+  },
+  "linkPresets": [
+    {
+      "label": "General Donation",
+      "url": "https://secure.lglforms.com/form_engine/s/JI-Aie6JpK1rISYo6gh0Xw"
+    },
+    {
+      "label": "Rao Memorial Fund",
+      "url": "https://secure.lglforms.com/form_engine/s/kCiRx72Zc5MBjL27RTb3kQ"
+    },
+    {
+      "label": "Commemorative Tree / Brick / Bench",
+      "url": "https://secure.lglforms.com/form_engine/s/HqFR084u0qrXjoAyRxMpPg"
+    },
+    {
+      "label": "Tribute / Honorary Gift",
+      "url": "https://secure.lglforms.com/form_engine/s/yhVH5quWHUzsOQe7jSClKQ"
+    },
+    {
+      "label": "Winter Lights Donation",
+      "url": "https://secure.lglforms.com/form_engine/s/2cfqsDbwtYts-KMIThSVqA"
+    },
+    {
+      "label": "Athlete of the Year Nomination",
+      "url": "https://secure.lglforms.com/form_engine/s/VY0DXEAzZBgUlPs5X-QUFg"
+    },
+    {
+      "label": "Swim Central Video Display",
+      "url": "https://secure.lglforms.com/form_engine/s/cs7uPgOwbZ2BnlxAVJxHsQ?t=1750356485"
+    },
+    {
+      "label": "Park Shop (SquadLocker)",
+      "url": "https://teamlocker.squadlocker.com/#/lockers/oak-brook-park-district-foundation-store-front-2029319"
+    },
+    {
+      "label": "Oak Leaf Legacy Sign-up (ActiveNet)",
+      "url": "https://anc.apm.activecommunities.com/obparks/home?onlineSiteId=0&from_original_cui=true"
+    }
+  ],
+  "files": [
+    {
+      "name": "Athlete of the Year - Current Awardees.pdf",
+      "url": "/sites/default/files/2026-08/Website%20List_Athlete%20of%20the%20Year.pdf",
+      "size": "231 KB",
+      "type": "PDF"
+    }
+  ]
+}

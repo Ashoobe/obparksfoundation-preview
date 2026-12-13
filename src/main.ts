@@ -1,0 +1,93 @@
+import './styles.css';
+import { api } from './api';
+import type { Site } from './types';
+import { renderDocuments, renderHome, renderNews, renderNotFound, renderPage, renderShell, wireNews, wirePage, wireShell } from './public';
+import { appUrl, rewriteHtmlBase, stripBase } from './util';
+
+const app = document.getElementById('app')!;
+let site: Site | null = null;
+let adminMod: typeof import('./admin') | null = null;
+
+const NON_APP = /^\/(api|sites|themes|uploads|\.auth)(\/|$)|\.[a-z0-9]{2,5}$/i;
+
+async function getSite(force = false): Promise<Site> {
+  if (!site || force) site = await api.site();
+  document.documentElement.dataset.theme = site.theme || 'parkland';
+  return site;
+}
+
+async function route(): Promise<void> {
+  document.querySelector('.lb')?.remove();
+  const path = stripBase(decodeURIComponent(location.pathname)).replace(/\/+$/, '') || '/';
+  try {
+    if (path === '/admin' || path.startsWith('/admin/')) {
+      document.body.classList.add('admin-mode');
+      adminMod = adminMod || (await import('./admin'));
+      const s = await getSite(true);
+      await adminMod.mountAdmin(app, s, async () => { site = null; });
+      return;
+    }
+    document.body.classList.remove('admin-mode');
+    const s = await getSite();
+    let inner = '';
+    let after: (() => void) | undefined;
+    if (path === '/') inner = await renderHome(s);
+    else if (path === '/news') { inner = await renderNews(s); after = () => wireNews(app); }
+    else if (path === '/documents') inner = renderDocuments(s);
+    else {
+      const slug = path.startsWith('/news/') ? path.slice(6) : path.slice(1);
+      if (slug.includes('/')) inner = renderNotFound(s);
+      else {
+        try {
+          const page = await api.page(slug);
+          let related: Awaited<ReturnType<typeof api.pages>> = [];
+          if (page.type === 'article') {
+            const all = await api.pages('article');
+            const others = all.filter((x) => x.slug !== page.slug);
+            related = [...others.filter((x) => !!x.image), ...others.filter((x) => !x.image)].slice(0, 3);
+          }
+          inner = renderPage(page, s, related);
+          after = () => wirePage(app);
+        } catch (e: any) {
+          if (e?.status === 404) inner = renderNotFound(s);
+          else throw e;
+        }
+      }
+    }
+    app.innerHTML = rewriteHtmlBase(renderShell(s, inner, path));
+    wireShell(app);
+    after?.();
+    window.scrollTo({ top: 0 });
+    document.getElementById('main')?.focus({ preventScroll: true });
+  } catch (e) {
+    console.error(e);
+    app.innerHTML = `<div style="padding:3rem;font-family:system-ui;max-width:40rem;margin:auto"><h1>We’re having trouble loading this page</h1><p>Please try again in a moment, or call (630) 645-9521.</p></div>`;
+  }
+}
+
+export function navigate(url: string): void {
+  history.pushState({}, '', appUrl(url));
+  void route();
+}
+(window as any).__navigate = navigate;
+
+document.addEventListener('click', (ev) => {
+  const e = ev as MouseEvent;
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = (e.target as HTMLElement).closest('a');
+  if (!a || a.target === '_blank' || a.hasAttribute('download') || a.classList.contains('editable-cta-btn')) return;
+  if (document.body.classList.contains('admin-mode') && a.closest('.admin-canvas')) { e.preventDefault(); return; }
+  const url = new URL(a.href, location.href);
+  const logical = stripBase(url.pathname);
+  if (url.origin !== location.origin || NON_APP.test(logical)) return;
+  if (logical === stripBase(location.pathname) && url.hash) return; // in-page anchor
+  e.preventDefault();
+  navigate(logical + url.search + url.hash);
+});
+window.addEventListener('popstate', () => void route());
+const savedRedirect = sessionStorage.getItem('obpf_redirect');
+if (savedRedirect) {
+  sessionStorage.removeItem('obpf_redirect');
+  history.replaceState({}, '', savedRedirect);
+}
+void route();
