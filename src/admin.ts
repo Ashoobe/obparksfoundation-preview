@@ -13,18 +13,88 @@ const THEMES: [Site['theme'], string, string][] = [
   ['heritage', 'Heritage Navy & Sage', 'linear-gradient(135deg,#0f2942,#2e7d5b)'],
   ['meadow', 'Modern Meadow Teal', 'linear-gradient(135deg,#115e59,#ea580c)'],
 ];
+const BOX_PRESETS: { name: string; fill: string; bg1: string; bg2: string; tc: string; bc: string; bw: string }[] = [
+  { name: 'White', fill: 'solid', bg1: '#ffffff', bg2: '#f8fafc', tc: '#0f172a', bc: '#cbd5e1', bw: '1' },
+  { name: 'Soft Sage', fill: 'gradient', bg1: '#f0fdf4', bg2: '#dcfce7', tc: '#0f172a', bc: '#86efac', bw: '1' },
+  { name: 'Deep Parkland', fill: 'gradient', bg1: '#14532d', bg2: '#166534', tc: '#ffffff', bc: '#14532d', bw: '0' },
+  { name: 'Warm Amber', fill: 'gradient', bg1: '#fffbeb', bg2: '#fef3c7', tc: '#0f172a', bc: '#f59e0b', bw: '2' },
+  { name: 'Soft Slate', fill: 'solid', bg1: '#f1f5f9', bg2: '#e2e8f0', tc: '#0f172a', bc: '#94a3b8', bw: '1' },
+  { name: 'Outline', fill: 'transparent', bg1: '#ffffff', bg2: '#f8fafc', tc: '#0f172a', bc: '#14532d', bw: '2' },
+];
 
 type Tab = 'pages' | 'picture' | 'files' | 'site';
 interface State {
   site: Site; pages: PageSummary[]; page: Page | null; tab: Tab; dirty: boolean; root: HTMLElement;
-  invalidate: () => Promise<void>; sel: Range | null; btn: HTMLAnchorElement | null; img: HTMLImageElement | null; user: string;
+  invalidate: () => Promise<void>; sel: Range | null; btn: HTMLAnchorElement | null; img: HTMLImageElement | null;
+  box: HTMLElement | null; chip: HTMLAnchorElement | null; embed: HTMLElement | null; htmlMode: boolean; user: string;
 }
 let S: State;
 let globalsBound = false;
 let tbar: HTMLElement, pop: HTMLElement;
 let suppressEnterUntil = 0;
+let dragItem: HTMLElement | null = null;
+let dragAction: {
+  mode: 'move' | 'resize';
+  box: HTMLElement;
+  moved: boolean;
+  startX: number;
+  startY: number;
+  startLeftPx: number;
+  startTopPx: number;
+  startWidthPx: number;
+  startHeightPx: number;
+  edWidth: number;
+  readout: HTMLElement;
+} | null = null;
 
 const editorEl = () => document.getElementById('a-editor') as HTMLElement | null;
+const htmlEl = () => document.getElementById('a-html') as HTMLTextAreaElement | null;
+
+/* ---------- contrast & sanitization helpers ---------- */
+function parseHex(hex: string): [number, number, number] | null {
+  const m = hex.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function relLuminance([r, g, b]: [number, number, number]): number {
+  const c = [r, g, b].map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function contrastRatio(hex1: string, hex2: string): number {
+  const a = parseHex(hex1), b = parseHex(hex2);
+  if (!a || !b) return 7;
+  const l1 = relLuminance(a), l2 = relLuminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+function autoTextColor(bgHex: string): string {
+  return contrastRatio('#ffffff', bgHex) >= contrastRatio('#0f172a', bgHex) ? '#ffffff' : '#0f172a';
+}
+function wcagBadgeHtml(fg: string, bg: string): string {
+  const ratio = contrastRatio(fg, bg);
+  const pass = ratio >= 4.5;
+  return `<span class="wcag-badge ${pass ? 'ok' : 'warn'}" title="WCAG 2.1 Level AA requires at least 4.5:1 contrast">${pass ? '✓ AA' : '⚠ Low'} ${ratio.toFixed(1)}:1</span>`;
+}
+function sanitizeHtml(raw: string, fallbackIframeTitle = 'Embedded content'): string {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = raw;
+  tpl.content.querySelectorAll('script, object, embed, link').forEach((n) => n.remove());
+  tpl.content.querySelectorAll<HTMLElement>('*').forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim();
+      if (name.startsWith('on')) el.removeAttribute(attr.name);
+      else if ((name === 'href' || name === 'src') && /^javascript:/i.test(val)) el.removeAttribute(attr.name);
+    }
+    if (el.tagName === 'IFRAME') {
+      if (!el.getAttribute('title')?.trim()) el.setAttribute('title', fallbackIframeTitle);
+      if (!el.getAttribute('loading')) el.setAttribute('loading', 'lazy');
+      el.style.maxWidth = '100%';
+    }
+  });
+  return tpl.innerHTML;
+}
 
 /* ---------- generic modal ---------- */
 interface Field { key: string; label: string; type: 'text' | 'select' | 'textarea'; value?: string; options?: [string, string][]; placeholder?: string }
@@ -70,7 +140,7 @@ export async function mountAdmin(app: HTMLElement, site: Site, invalidate: () =>
   }
   document.documentElement.dataset.theme = site.theme;
   const pages = await api.pages(undefined, true);
-  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, user: me.user || 'staff' };
+  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, box: null, chip: null, embed: null, htmlMode: false, user: me.user || 'staff' };
   tbar?.remove(); pop?.remove();
   tbar = document.createElement('div'); tbar.className = 'float-bar tbar'; tbar.hidden = true; tbar.id = 'tbar';
   pop = document.createElement('div'); pop.className = 'float-bar pop'; pop.hidden = true; pop.id = 'pop';
@@ -248,35 +318,92 @@ function renderSheet(): void {
   const photo = L === 'header' || L === 'left' || L === 'right'
     ? `<div class="sheet-photo" data-act="pick-photo" title="Click to change the picture">${p.image ? `<img src="${esc(appUrl(p.image))}" alt="">` : '<div class="photo-ph">+ Click to add a photo</div>'}</div>` : '';
   const bgStyle = L === 'background' && p.image ? `style="background:linear-gradient(135deg,rgba(5,46,22,.7),rgba(21,128,61,.5)),url('${esc(appUrl(p.image))}') center/cover"` : '';
-  body.innerHTML = `<span class="adm-hint-pill">✨ Highlight any text to format it right where you are — click any button or picture to customize it.</span>
+  body.innerHTML = `<div class="sheet-bar">
+      <span class="adm-hint-pill">✨ Highlight text to format, click any box/button to style, or drag <b>⋮⋮ Move</b> and the bottom-right corner to place &amp; resize.</span>
+      <div class="mode-toggle" role="group" aria-label="Editor view mode">
+        <button type="button" class="adm-btn pill ${!S.htmlMode ? 'on' : ''}" data-act="mode-visual">Visual</button>
+        <button type="button" class="adm-btn pill ${S.htmlMode ? 'on' : ''}" data-act="mode-html">HTML</button>
+      </div>
+    </div>
     <div class="sheet layout-${L}" ${bgStyle}>${photo}
       <div class="sheet-inner">
         <input class="title-input" id="a-title" value="${esc(p.title)}" aria-label="Page title" placeholder="Page title">
-        <div class="doc-editor admin-canvas" id="a-editor" contenteditable="true" spellcheck="true" aria-label="Page content">${rewriteHtmlBase(p.html)}</div>
+        <div class="doc-editor admin-canvas" id="a-editor" contenteditable="true" spellcheck="true" aria-label="Page content"${S.htmlMode ? ' hidden' : ''}>${rewriteHtmlBase(p.html)}</div>
+        <textarea class="html-editor" id="a-html" aria-label="Page HTML source" spellcheck="false"${S.htmlMode ? '' : ' hidden'}>${S.htmlMode ? esc(p.html) : ''}</textarea>
         ${p.special === 'contact' ? '<p class="muted" style="font-size:.85rem">ℹ️ The contact form is added automatically below this text.</p>' : ''}
         <div class="add-bar"><span>+ Add to page:</span>
+          <button class="adm-btn small pill primary" data-act="add-box">Box / Card</button>
           <button class="adm-btn small pill" data-act="add-button">Button</button>
           <button class="adm-btn small pill" data-act="add-picture">Picture</button>
           <button class="adm-btn small pill" data-act="add-file">Downloadable file</button>
           <button class="adm-btn small pill" data-act="add-callout">Info box</button>
-          <button class="adm-btn small pill" data-act="add-video">Video / embed</button>
+          <button class="adm-btn small pill" data-act="add-video">HTML / Embed</button>
           <button class="adm-btn small pill" data-act="add-line">Divider</button></div>
       </div></div>`;
   lockInlineBlocks();
+  enhanceBoxes();
+  fitEditorHeight();
 }
 function lockInlineBlocks(): void {
-  editorEl()?.querySelectorAll('a.cms-btn, .file-chip, .embed-frame').forEach((n) => n.setAttribute('contenteditable', 'false'));
+  editorEl()?.querySelectorAll('a.cms-btn, .file-chip, .embed-frame').forEach((n) => {
+    n.setAttribute('contenteditable', 'false');
+    if (n.matches('a.cms-btn, .file-chip')) n.setAttribute('draggable', 'true');
+  });
+}
+
+function cleanEditorHtml(): string {
+  const ed = editorEl();
+  if (!ed) return '';
+  const clone = ed.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('.cms-box-bar, .cms-box-resizer, .drag-readout').forEach((n) => n.remove());
+  clone.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
+  clone.querySelectorAll('[draggable]').forEach((n) => n.removeAttribute('draggable'));
+  clone.querySelectorAll('.sel, .dragging, .resizing, .drop-over').forEach((n) => {
+    n.classList.remove('sel', 'dragging', 'resizing', 'drop-over');
+    if (!n.getAttribute('class')?.trim()) n.removeAttribute('class');
+  });
+  return BASE ? clone.innerHTML.replace(new RegExp(`(href|src)="${BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[^"]*)"`, 'gi'), '$1="$2"') : clone.innerHTML;
 }
 
 function captureEditor(): void {
   const ed = editorEl();
-  if (!S.page || !ed) return;
-  const clone = ed.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
-  clone.querySelectorAll('.sel').forEach((n) => { n.classList.remove('sel'); if (!n.getAttribute('class')) n.removeAttribute('class'); });
-  S.page.html = BASE ? clone.innerHTML.replace(new RegExp(`(href|src)="${BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[^"]*)"`, 'gi'), '$1="$2"') : clone.innerHTML;
+  if (!S.page) return;
+  if (S.htmlMode) {
+    const ta = htmlEl();
+    if (ta) {
+      const clean = sanitizeHtml(ta.value);
+      S.page.html = BASE ? clean.replace(new RegExp(`(href|src)="${BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[^"]*)"`, 'gi'), '$1="$2"') : clean;
+    }
+  } else if (ed) {
+    S.page.html = cleanEditorHtml();
+  }
   const t = document.getElementById('a-title') as HTMLInputElement | null;
   if (t) S.page.title = t.value;
+}
+
+function switchEditorMode(toHtml: boolean): void {
+  if (!S.page || S.htmlMode === toHtml) return;
+  closePop();
+  tbar.hidden = true;
+  if (toHtml) {
+    S.page.html = cleanEditorHtml();
+    S.htmlMode = true;
+    const ed = editorEl(), ta = htmlEl();
+    if (ed && ta) { ed.hidden = true; ta.hidden = false; ta.value = S.page.html; ta.focus(); }
+  } else {
+    const ta = htmlEl(), ed = editorEl();
+    if (ta && ed) {
+      S.page.html = sanitizeHtml(ta.value);
+      S.htmlMode = false;
+      ta.hidden = true; ed.hidden = false;
+      ed.innerHTML = rewriteHtmlBase(S.page.html);
+      lockInlineBlocks();
+      enhanceBoxes();
+      fitEditorHeight();
+    }
+  }
+  document.querySelector('[data-act="mode-visual"]')?.classList.toggle('on', !S.htmlMode);
+  document.querySelector('[data-act="mode-html"]')?.classList.toggle('on', S.htmlMode);
 }
 
 /* ---------- page actions ---------- */
@@ -290,6 +417,7 @@ async function openPage(slug: string): Promise<void> {
     S.page = await api.page(slug);
     S.dirty = false;
     S.sel = null;
+    S.htmlMode = false;
     renderPanel(); renderTop(); renderSheet();
   } catch { toast('Could not open that page.', 'err'); }
 }
@@ -349,7 +477,7 @@ async function newPage(kind: 'page' | 'article'): Promise<void> {
     if (kind === 'page') { applyLocation(slug, title, r.values.loc); await api.saveSite(S.site); }
     const { html, ...sum } = page;
     S.pages.push(sum);
-    S.page = page; S.dirty = false;
+    S.page = page; S.dirty = false; S.htmlMode = false;
     await S.invalidate();
     S.tab = 'pages';
     renderPanel(); renderTop(); renderSheet();
@@ -433,9 +561,15 @@ async function uploadPhoto(f: File): Promise<void> {
 }
 
 /* ---------- inserting content ---------- */
+function editableHostForSelection(ed: HTMLElement): HTMLElement {
+  if (!S.sel || !ed.contains(S.sel.commonAncestorContainer)) return ed;
+  const node = S.sel.commonAncestorContainer instanceof Element ? S.sel.commonAncestorContainer : S.sel.commonAncestorContainer.parentElement;
+  return node?.closest<HTMLElement>('[contenteditable="true"]') || ed;
+}
 function insertHtml(html: string): HTMLElement | null {
   const ed = editorEl(); if (!ed) return null;
-  ed.focus();
+  const host = editableHostForSelection(ed);
+  host.focus();
   const sel = window.getSelection()!;
   if (S.sel && ed.contains(S.sel.commonAncestorContainer)) { sel.removeAllRanges(); sel.addRange(S.sel); }
   else { const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); sel.removeAllRanges(); sel.addRange(r); }
@@ -475,13 +609,145 @@ async function addFileLink(i?: number): Promise<void> {
   insertHtml(`<p><a <!--ID--> class="file-chip" href="${esc(f.url)}" download>📄 ${esc(f.name)} · Download ↓</a></p><p><br></p>`);
 }
 async function addVideo(): Promise<void> {
-  const r = await modal({ title: 'Embed a video or form', note: 'Paste a YouTube link or the address of an embedded donation form.', fields: [{ key: 'u', label: 'Link', type: 'text', placeholder: 'https://www.youtube.com/watch?v=…' }], ok: 'Embed' });
+  const r = await modal({
+    title: 'Embed HTML, video, or external form',
+    note: 'Paste a YouTube/form URL (https://...) OR paste full HTML / an &lt;iframe&gt; snippet.',
+    fields: [
+      { key: 'u', label: 'Link URL or HTML / iframe code', type: 'textarea', placeholder: 'https://www.youtube.com/watch?v=... OR <iframe src="..." width="100%" height="600"></iframe>' },
+      { key: 'title', label: 'Accessible title (for screen readers)', type: 'text', value: 'Embedded content' },
+      { key: 'h', label: 'Height (for links)', type: 'select', value: '650px', options: [['16/9', 'Video 16:9'], ['450px', 'Compact (450px)'], ['650px', 'Standard (650px)'], ['850px', 'Tall (850px)']] },
+    ],
+    ok: 'Insert',
+  });
   if (!r || !r.values.u.trim()) return;
-  let url = r.values.u.trim();
+  const raw = r.values.u.trim();
+  const title = r.values.title.trim() || 'Embedded content';
+  if (raw.includes('<')) {
+    const clean = sanitizeHtml(raw, title);
+    if (!clean.trim()) { toast('Nothing valid to insert.', 'err'); return; }
+    const hasSingleIframe = /^<iframe[\s>]/i.test(clean.trim()) && (clean.match(/<iframe[\s>]/gi) || []).length === 1;
+    const html = hasSingleIframe
+      ? `<div <!--ID--> class="embed-frame">${clean}</div><p><br></p>`
+      : `<div <!--ID--> class="cms-html-block">${clean}</div><p><br></p>`;
+    const el = insertHtml(html);
+    if (el?.classList.contains('embed-frame')) openEmbedPop(el);
+    return;
+  }
+  let url = raw;
   const yt = url.match(/(?:youtu\.be\/|v=)([\w-]{11})/);
   if (yt) url = `https://www.youtube.com/embed/${yt[1]}`;
-  if (!isExternal(url)) { toast('Please paste a full https:// link.', 'err'); return; }
-  insertHtml(`<div class="embed-frame"><iframe src="${esc(url)}" title="Embedded content" loading="lazy" allowfullscreen style="width:100%;${yt ? 'aspect-ratio:16/9' : 'height:700px'};border:0;border-radius:16px"></iframe></div><p><br></p>`);
+  if (!isExternal(url)) { toast('Please paste a full https:// link or HTML code.', 'err'); return; }
+  const hVal = r.values.h === '16/9' || yt ? 'aspect-ratio:16/9' : `height:${r.values.h || '650px'}`;
+  const el = insertHtml(`<div <!--ID--> class="embed-frame"><iframe src="${esc(url)}" title="${esc(title)}" loading="lazy" allowfullscreen style="width:100%;${hVal};border:0;border-radius:16px"></iframe></div><p><br></p>`);
+  if (el) openEmbedPop(el);
+}
+
+/* ---------- flexible boxes ---------- */
+function applyBoxStyle(box: HTMLElement): void {
+  const d = box.dataset;
+  const fill = d.fill || 'solid';
+  const bg1 = d.bg1 || '#f0fdf4';
+  const bg2 = d.bg2 || '#dcfce7';
+  const angle = d.angle || '135';
+  const bg = fill === 'gradient' ? `linear-gradient(${angle}deg, ${bg1}, ${bg2})` : fill === 'transparent' ? 'transparent' : bg1;
+  box.style.setProperty('--box-bg', bg);
+  box.style.setProperty('--box-tc', d.tc || '#0f172a');
+  box.style.setProperty('--box-bw', `${d.bw ?? '1'}px`);
+  box.style.setProperty('--box-bs', d.bs || 'solid');
+  box.style.setProperty('--box-bc', d.bc || '#bbf7d0');
+  box.style.setProperty('--box-rad', `${d.rad ?? '16'}px`);
+  box.style.setProperty('--box-pad', `${d.pad ?? '22'}px`);
+  box.style.setProperty('--box-w', `${d.w || '65'}%`);
+  box.style.setProperty('--box-h', d.h ? `${d.h}px` : 'auto');
+  box.style.setProperty('--box-z', d.z || '2');
+  if (d.pos === 'free') {
+    box.style.setProperty('--box-x', `${d.x ?? '0'}%`);
+    box.style.setProperty('--box-y', `${d.y ?? '0'}px`);
+  } else {
+    box.style.removeProperty('--box-x');
+    box.style.removeProperty('--box-y');
+  }
+}
+
+function fitEditorHeight(): void {
+  const ed = editorEl();
+  if (!ed) return;
+  const free = Array.from(ed.querySelectorAll<HTMLElement>('.cms-box[data-pos="free"]'));
+  if (!free.length) { ed.style.minHeight = ''; return; }
+  ed.style.minHeight = '';
+  const maxBottom = Math.max(300, ed.scrollHeight, ...free.map((b) => b.offsetTop + b.offsetHeight + 36));
+  ed.style.minHeight = `${maxBottom}px`;
+}
+
+function enhanceBoxes(): void {
+  const ed = editorEl();
+  if (!ed) return;
+  ed.querySelectorAll<HTMLElement>('.cms-box').forEach((box) => {
+    box.setAttribute('contenteditable', 'false');
+    if (!box.querySelector(':scope > .cms-box-body')) {
+      const body = document.createElement('div');
+      body.className = 'cms-box-body';
+      while (box.firstChild) body.appendChild(box.firstChild);
+      if (!body.innerHTML.trim()) body.innerHTML = '<p>Type here…</p>';
+      box.appendChild(body);
+    }
+    const bodyEl = box.querySelector<HTMLElement>(':scope > .cms-box-body')!;
+    bodyEl.setAttribute('contenteditable', 'true');
+    if (!box.querySelector(':scope > .cms-box-bar')) {
+      const bar = document.createElement('div');
+      bar.className = 'cms-box-bar';
+      bar.setAttribute('contenteditable', 'false');
+      bar.innerHTML = `<button type="button" class="box-ctl box-drag" data-bact="drag" title="Drag anywhere">⋮⋮ Move</button>
+        <button type="button" class="box-ctl" data-bact="style" title="Box colors, border, z-index & size">⚙ Style</button>
+        <button type="button" class="box-ctl" data-bact="up" title="Move up">↑</button>
+        <button type="button" class="box-ctl" data-bact="down" title="Move down">↓</button>
+        <button type="button" class="box-ctl" data-bact="dup" title="Duplicate box">⧉</button>
+        <button type="button" class="box-ctl danger" data-bact="del" title="Delete box">✕</button>`;
+      box.prepend(bar);
+    }
+    if (!box.querySelector(':scope > .cms-box-resizer')) {
+      const resizer = document.createElement('div');
+      resizer.className = 'cms-box-resizer';
+      resizer.setAttribute('contenteditable', 'false');
+      resizer.title = 'Drag corner to resize';
+      box.appendChild(resizer);
+    }
+    applyBoxStyle(box);
+  });
+}
+
+function addBox(): void {
+  if (S.htmlMode) { toast('Switch to Visual view to add a box.', 'err'); return; }
+  const ed = editorEl();
+  if (!ed) return;
+  const box = document.createElement('div');
+  box.className = 'cms-box';
+  Object.assign(box.dataset, {
+    pos: 'flow', align: 'full', fill: 'solid', bg1: '#f0fdf4', bg2: '#dcfce7', angle: '135',
+    tc: '#0f172a', bw: '1', bc: '#86efac', bs: 'solid', rad: '16', pad: '22', sh: 'soft', w: '65', z: '2',
+  });
+  box.innerHTML = '<div class="cms-box-body"><h3>Card Title</h3><p>Type your content here, or insert buttons, pictures, and links inside this box.</p></div>';
+
+  // Insert as a clean direct child of #a-editor after the current block (or at end)
+  let anchor: Element | null = null;
+  if (S.sel && ed.contains(S.sel.commonAncestorContainer)) {
+    let n: Node | null = S.sel.commonAncestorContainer;
+    while (n && n.parentNode !== ed) n = n.parentNode;
+    if (n instanceof Element && n.parentNode === ed) anchor = n;
+  }
+  const spacer = document.createElement('p');
+  spacer.innerHTML = '<br>';
+  if (anchor && anchor.nextSibling) {
+    ed.insertBefore(box, anchor.nextSibling);
+    ed.insertBefore(spacer, box.nextSibling);
+  } else {
+    ed.append(box, spacer);
+  }
+  enhanceBoxes();
+  fitEditorHeight();
+  S.dirty = true;
+  renderTop();
+  openBoxPop(box);
 }
 
 /* ---------- floating toolbars ---------- */
@@ -536,7 +802,7 @@ function buildToolbar(): void {
 function restore(): void {
   const ed = editorEl();
   if (!S.sel || !ed) return;
-  ed.focus();
+  editableHostForSelection(ed).focus();
   const sel = window.getSelection()!;
   sel.removeAllRanges(); sel.addRange(S.sel);
 }
@@ -589,8 +855,12 @@ function placeToolbar(r: Range): void {
 function hideFloating(): void { if (tbar) tbar.hidden = true; closePop(); }
 function closePop(): void {
   if (pop) pop.hidden = true;
-  S?.btn?.classList.remove('sel'); S?.img?.classList.remove('sel');
-  if (S) { S.btn = null; S.img = null; }
+  S?.btn?.classList.remove('sel');
+  S?.img?.classList.remove('sel');
+  S?.box?.classList.remove('sel');
+  S?.chip?.classList.remove('sel');
+  S?.embed?.classList.remove('sel');
+  if (S) { S.btn = null; S.img = null; S.box = null; S.chip = null; S.embed = null; }
 }
 function placePop(anchor: HTMLElement): void {
   pop.hidden = false;
@@ -601,11 +871,135 @@ function placePop(anchor: HTMLElement): void {
   pop.style.left = `${Math.max(8, Math.min(window.innerWidth - b.width - 8, r.left))}px`;
 }
 
+function blockWrapper(el: HTMLElement): HTMLElement {
+  const p = el.parentElement;
+  if (p && p.tagName === 'P' && (p.parentElement?.id === 'a-editor' || p.parentElement?.classList.contains('cms-box-body'))) {
+    const hasOther = Array.from(p.childNodes).some((n) => n !== el && (n.nodeType !== 3 || n.textContent?.trim()));
+    if (!hasOther) return p;
+  }
+  return el;
+}
+
+function moveBlock(el: HTMLElement, dir: -1 | 1): void {
+  const ed = editorEl();
+  const target = el.classList.contains('cms-box') ? el : blockWrapper(el);
+  const parent = target.parentElement;
+  if (!ed || !parent || (parent !== ed && !parent.classList.contains('cms-box-body'))) return;
+  if (dir < 0 && target.previousElementSibling) {
+    parent.insertBefore(target, target.previousElementSibling);
+  } else if (dir > 0 && target.nextElementSibling) {
+    parent.insertBefore(target.nextElementSibling, target);
+  } else return;
+  fitEditorHeight();
+  S.dirty = true;
+  renderTop();
+}
+
+function alignBlock(el: HTMLElement, align: 'left' | 'center' | 'right'): void {
+  if (el.classList.contains('embed-frame')) {
+    el.style.marginLeft = align === 'center' || align === 'right' ? 'auto' : '0';
+    el.style.marginRight = align === 'center' || align === 'left' ? 'auto' : '0';
+  } else {
+    const p = blockWrapper(el);
+    if (p.tagName === 'P') {
+      p.style.textAlign = align;
+    } else {
+      const wrap = document.createElement('p');
+      wrap.style.textAlign = align;
+      el.replaceWith(wrap);
+      wrap.appendChild(el);
+    }
+  }
+  S.dirty = true;
+  renderTop();
+}
+
+/* ---------- box popover ---------- */
+function openBoxPop(box: HTMLElement): void {
+  closePop(); tbar.hidden = true;
+  S.box = box; box.classList.add('sel');
+  const d = box.dataset;
+  const fill = d.fill || 'solid', bg1 = d.bg1 || '#f0fdf4', bg2 = d.bg2 || '#dcfce7', tc = d.tc || '#0f172a';
+  const posVal = d.pos === 'free' ? 'free' : `flow:${d.align || 'full'}`;
+  pop.innerHTML = `<div class="pop-head">Style &amp; place box <button class="tb" data-p="close" aria-label="Close">✕</button></div>
+    <div class="pop-presets">${BOX_PRESETS.map((p, idx) => `<button type="button" class="pop-preset" data-bpreset="${idx}" style="background:${p.fill === 'gradient' ? `linear-gradient(135deg,${p.bg1},${p.bg2})` : p.fill === 'transparent' ? '#fff' : p.bg1};color:${p.tc};border-color:${p.bw === '0' ? p.bg1 : p.bc}">${esc(p.name)}</button>`).join('')}</div>
+    <div class="row">
+      <label>Fill<select data-bx="fill"><option value="solid">Solid</option><option value="gradient">Gradient</option><option value="transparent">Clear</option></select></label>
+      <label>Colors<span class="row"><input type="color" data-bx="bg1" value="${esc(bg1)}"><input type="color" data-bx="bg2" value="${esc(bg2)}"></span></label>
+      <label>Angle<select data-bx="angle"><option value="135">↘ 135°</option><option value="90">→ 90°</option><option value="180">↓ 180°</option><option value="45">↗ 45°</option></select></label>
+    </div>
+    <div class="row">
+      <label>Border px<input type="number" data-bx="bw" min="0" max="12" value="${esc(d.bw ?? '1')}"></label>
+      <label>Color<input type="color" data-bx="bc" value="${esc(d.bc || '#86efac')}"></label>
+      <label>Style<select data-bx="bs"><option value="solid">Solid</option><option value="dashed">Dashed</option></select></label>
+    </div>
+    <div class="row">
+      <label>Text color<span class="row"><input type="color" data-bx="tc" value="${esc(tc)}"><button type="button" class="adm-btn small" data-p="box-auto-tc" style="flex:0 0 auto">Auto</button></span></label>
+      <label>Contrast<span id="box-wcag">${wcagBadgeHtml(tc, bg1)}</span></label>
+    </div>
+    <div class="row">
+      <label>Corners<select data-bx="rad"><option value="0">Square</option><option value="8">Soft</option><option value="16">Rounded</option><option value="24">Pill</option></select></label>
+      <label>Shadow<select data-bx="sh"><option value="none">Flat</option><option value="soft">Soft</option><option value="lg">Elevated</option></select></label>
+      <label>Padding<select data-bx="pad"><option value="14">Tight</option><option value="22">Normal</option><option value="32">Spacious</option></select></label>
+    </div>
+    <div class="row">
+      <label>Width: <b id="box-w-lbl">${esc(d.w || '65')}%</b><input type="range" data-bx="w" min="20" max="100" value="${esc(d.w || '65')}"></label>
+      <label>Height<button type="button" class="adm-btn small" data-p="box-auto-h">Auto height</button></label>
+    </div>
+    <div class="row">
+      <label>Placement<select data-bx="place"><option value="flow:full">Full width line</option><option value="flow:center">Centered</option><option value="flow:left">Float left (text wraps)</option><option value="flow:right">Float right (text wraps)</option><option value="flow:side">Side by side</option><option value="free">Free (drag anywhere)</option></select></label>
+    </div>
+    <div class="row">
+      <label>Layer (z-index)<div class="move-row"><button type="button" class="adm-btn small" data-p="zdown">− Back</button><input type="number" data-bx="z" min="0" max="50" value="${esc(d.z || '2')}" style="width:54px;flex:0 0 54px;text-align:center"><button type="button" class="adm-btn small" data-p="zup">+ Front</button></div></label>
+    </div>
+    <div class="move-row">
+      <button type="button" class="adm-btn small" data-p="move-up">↑ Move up</button>
+      <button type="button" class="adm-btn small" data-p="move-down">↓ Move down</button>
+      <button type="button" class="adm-btn small" data-p="dupbox">⧉ Duplicate</button>
+    </div>
+    <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delbox">Delete box</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
+  const set = (k: string, v: string) => { const el = pop.querySelector<HTMLSelectElement>(`[data-bx="${k}"]`); if (el) el.value = v; };
+  set('fill', fill); set('angle', d.angle || '135'); set('bs', d.bs || 'solid');
+  set('rad', d.rad ?? '16'); set('sh', d.sh || 'soft'); set('pad', d.pad ?? '22'); set('place', posVal);
+  placePop(box);
+}
+
+function updateBox(): void {
+  const box = S.box; if (!box) return;
+  const g = (k: string) => (pop.querySelector(`[data-bx="${k}"]`) as HTMLInputElement | HTMLSelectElement).value;
+  const place = g('place');
+  const ed = editorEl();
+  if (place === 'free' && box.dataset.pos !== 'free' && ed) {
+    const er = ed.getBoundingClientRect(), br = box.getBoundingClientRect();
+    box.dataset.pos = 'free';
+    box.dataset.x = String(Math.max(0, Math.round((((br.left - er.left) / Math.max(1, er.width)) * 100) * 2) / 2));
+    box.dataset.y = String(Math.max(0, Math.round(br.top - er.top)));
+  } else if (place !== 'free') {
+    box.dataset.pos = 'flow';
+    box.dataset.align = place.split(':')[1] || 'full';
+  }
+  Object.assign(box.dataset, {
+    fill: g('fill'), bg1: g('bg1'), bg2: g('bg2'), angle: g('angle'),
+    bw: g('bw'), bc: g('bc'), bs: g('bs'), tc: g('tc'),
+    rad: g('rad'), sh: g('sh'), pad: g('pad'), w: g('w'), z: g('z') || '1',
+  });
+  const wLbl = document.getElementById('box-w-lbl');
+  if (wLbl) wLbl.textContent = `${box.dataset.w}%`;
+  const wcag = document.getElementById('box-wcag');
+  if (wcag) wcag.innerHTML = box.dataset.fill === 'transparent' ? '<span class="wcag-badge ok">Inherited</span>' : wcagBadgeHtml(box.dataset.tc || '#0f172a', box.dataset.bg1 || '#ffffff');
+  applyBoxStyle(box);
+  fitEditorHeight();
+  S.dirty = true;
+  renderTop();
+}
+
 /* ---------- button popover ---------- */
 function openButtonPop(btn: HTMLAnchorElement): void {
   closePop(); tbar.hidden = true;
   S.btn = btn; btn.classList.add('sel');
   const d = btn.dataset;
+  const btnBg = d.bg1 || '#d97706';
+  const btnFg = (d.text || 'light') === 'light' ? '#ffffff' : '#0f172a';
   pop.innerHTML = `<div class="pop-head">Edit button <button class="tb" data-p="close" aria-label="Close">✕</button></div>
     <label>Button text<input type="text" data-f="text" value="${esc(btn.textContent?.replace(/\s*↗$/, '') || '')}"></label>
     <label>Quick pick link<select data-f="preset"><option value="">Choose a donation form / shop…</option>${S.site.linkPresets.map((p) => `<option value="${esc(p.url)}">${esc(p.label)}</option>`).join('')}</select></label>
@@ -613,8 +1007,16 @@ function openButtonPop(btn: HTMLAnchorElement): void {
     <div class="row"><label>Style<select data-f="style"><option value="gradient">Gradient</option><option value="solid">Solid</option><option value="outline">Outline</option></select></label>
       <label>Size<select data-f="size"><option value="sm">Small</option><option value="md">Medium</option><option value="lg">Large</option></select></label>
       <label>Shape<select data-f="radius"><option value="999px">Pill</option><option value="10px">Rounded</option><option value="2px">Square</option></select></label></div>
-    <div class="row"><label>Colors<span class="row"><input type="color" data-f="bg1" value="${esc(d.bg1 || '#d97706')}"><input type="color" data-f="bg2" value="${esc(d.bg2 || '#f59e0b')}"></span></label>
-      <label>Text<select data-f="text-c"><option value="light">White text</option><option value="dark">Dark text</option></select></label></div>
+    <div class="row"><label>Colors<span class="row"><input type="color" data-f="bg1" value="${esc(btnBg)}"><input type="color" data-f="bg2" value="${esc(d.bg2 || '#f59e0b')}"></span></label>
+      <label>Text<select data-f="text-c"><option value="light">White text</option><option value="dark">Dark text</option></select></label>
+      <label>Contrast<span id="btn-wcag">${wcagBadgeHtml(d.style === 'outline' ? btnBg : btnFg, d.style === 'outline' ? '#ffffff' : btnBg)}</span></label></div>
+    <div class="move-row">
+      <button type="button" class="adm-btn small" data-p="align-left">Left</button>
+      <button type="button" class="adm-btn small" data-p="align-center">Center</button>
+      <button type="button" class="adm-btn small" data-p="align-right">Right</button>
+      <button type="button" class="adm-btn small" data-p="move-up">↑ Up</button>
+      <button type="button" class="adm-btn small" data-p="move-down">↓ Down</button>
+    </div>
     <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delete">Delete button</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
   const set = (f: string, v: string) => ((pop.querySelector(`[data-f="${f}"]`) as HTMLSelectElement).value = v);
   set('style', d.style || 'gradient'); set('size', d.size || 'md'); set('radius', d.radius || '999px'); set('text-c', d.text || 'light');
@@ -630,6 +1032,97 @@ function updateButton(): void {
   if (ext) { b.target = '_blank'; b.rel = 'noopener'; } else { b.removeAttribute('target'); b.removeAttribute('rel'); }
   Object.assign(b.dataset, { style: cfg.style, bg1: cfg.bg1, bg2: cfg.bg2, text: cfg.text, size: cfg.size, radius: cfg.radius });
   b.setAttribute('style', btnStyle(cfg));
+  const bw = document.getElementById('btn-wcag');
+  if (bw) {
+    const fg = cfg.style === 'outline' ? cfg.bg1 : (cfg.text === 'light' ? '#ffffff' : '#0f172a');
+    const bg = cfg.style === 'outline' ? '#ffffff' : cfg.bg1;
+    bw.innerHTML = wcagBadgeHtml(fg, bg);
+  }
+  S.dirty = true; renderTop();
+}
+
+/* ---------- file / link box popover ---------- */
+function openFilePop(chip: HTMLAnchorElement): void {
+  closePop(); tbar.hidden = true;
+  S.chip = chip; chip.classList.add('sel');
+  const d = chip.dataset;
+  const bg = d.bg || '#f8fafc', bc = d.bc || '#cbd5e1', tc = d.tc || '#14532d';
+  pop.innerHTML = `<div class="pop-head">Edit file / link box <button class="tb" data-p="close" aria-label="Close">✕</button></div>
+    <label>Label text<input type="text" data-fc="text" value="${esc(chip.textContent?.trim() || '')}"></label>
+    <label>File or link URL<input type="text" data-fc="url" value="${esc(chip.getAttribute('href') || '')}"></label>
+    <div class="row">
+      <label>Background<input type="color" data-fc="bg" value="${esc(bg)}"></label>
+      <label>Border<input type="color" data-fc="bc" value="${esc(bc)}"></label>
+      <label>Text<input type="color" data-fc="tc" value="${esc(tc)}"></label>
+      <label>Contrast<span id="fc-wcag">${wcagBadgeHtml(tc, bg)}</span></label>
+    </div>
+    <div class="move-row">
+      <button type="button" class="adm-btn small" data-p="align-left">Left</button>
+      <button type="button" class="adm-btn small" data-p="align-center">Center</button>
+      <button type="button" class="adm-btn small" data-p="align-right">Right</button>
+      <button type="button" class="adm-btn small" data-p="move-up">↑ Up</button>
+      <button type="button" class="adm-btn small" data-p="move-down">↓ Down</button>
+    </div>
+    <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delfile">Remove</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
+  placePop(chip);
+}
+function updateFileChip(): void {
+  const c = S.chip; if (!c) return;
+  const g = (k: string) => (pop.querySelector(`[data-fc="${k}"]`) as HTMLInputElement).value;
+  c.textContent = g('text') || 'Download ↓';
+  const url = g('url').trim() || '#';
+  c.setAttribute('href', url);
+  if (isExternal(url)) { c.target = '_blank'; c.rel = 'noopener'; c.removeAttribute('download'); }
+  else { c.removeAttribute('target'); c.removeAttribute('rel'); c.setAttribute('download', ''); }
+  const bg = g('bg'), bc = g('bc'), tc = g('tc');
+  Object.assign(c.dataset, { bg, bc, tc });
+  c.style.background = bg;
+  c.style.borderColor = bc;
+  c.style.color = tc;
+  const w = document.getElementById('fc-wcag');
+  if (w) w.innerHTML = wcagBadgeHtml(tc, bg);
+  S.dirty = true; renderTop();
+}
+
+/* ---------- embed popover ---------- */
+function openEmbedPop(em: HTMLElement): void {
+  closePop(); tbar.hidden = true;
+  S.embed = em; em.classList.add('sel');
+  const ifr = em.querySelector<HTMLIFrameElement>('iframe');
+  const curW = em.style.width || '100%';
+  const curH = ifr?.style.aspectRatio ? '16/9' : (ifr?.style.height || '650px');
+  pop.innerHTML = `<div class="pop-head">Edit embed box <button class="tb" data-p="close" aria-label="Close">✕</button></div>
+    <div class="row">
+      <label>Width<select data-em="w"><option value="50%">50%</option><option value="75%">75%</option><option value="100%">100%</option></select></label>
+      <label>Height<select data-em="h"><option value="16/9">Video 16:9</option><option value="450px">450px</option><option value="650px">650px</option><option value="850px">850px</option></select></label>
+    </div>
+    ${ifr ? `<label>Embed title (screen readers)<input type="text" data-em="title" value="${esc(ifr.getAttribute('title') || 'Embedded content')}"></label>` : ''}
+    <div class="move-row">
+      <button type="button" class="adm-btn small" data-p="align-left">Left</button>
+      <button type="button" class="adm-btn small" data-p="align-center">Center</button>
+      <button type="button" class="adm-btn small" data-p="align-right">Right</button>
+      <button type="button" class="adm-btn small" data-p="move-up">↑ Up</button>
+      <button type="button" class="adm-btn small" data-p="move-down">↓ Down</button>
+    </div>
+    <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delembed">Delete</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
+  const wSel = pop.querySelector<HTMLSelectElement>('[data-em="w"]');
+  const hSel = pop.querySelector<HTMLSelectElement>('[data-em="h"]');
+  if (wSel) wSel.value = ['50%', '75%', '100%'].includes(curW) ? curW : '100%';
+  if (hSel) hSel.value = ['16/9', '450px', '650px', '850px'].includes(curH) ? curH : '650px';
+  placePop(em);
+}
+function updateEmbed(): void {
+  const em = S.embed; if (!em) return;
+  const g = (k: string) => (pop.querySelector(`[data-em="${k}"]`) as HTMLInputElement | HTMLSelectElement | null)?.value;
+  em.style.width = g('w') || '100%';
+  const ifr = em.querySelector<HTMLIFrameElement>('iframe');
+  if (ifr) {
+    const h = g('h') || '650px';
+    if (h === '16/9') { ifr.style.height = ''; ifr.style.aspectRatio = '16 / 9'; }
+    else { ifr.style.aspectRatio = ''; ifr.style.height = h; }
+    const t = g('title');
+    if (t !== undefined) ifr.setAttribute('title', t.trim() || 'Embedded content');
+  }
   S.dirty = true; renderTop();
 }
 
@@ -643,6 +1136,10 @@ function openImagePop(img: HTMLImageElement): void {
     <label>Size<select data-i="w">${['25%', '33%', '50%', '75%', '100%'].map((x) => `<option ${x === w ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
     <label>Position<select data-i="al"><option value="none">Normal (own line)</option><option value="center">Centered</option><option value="left">Left, text wraps</option><option value="right">Right, text wraps</option></select></label>
     <label>Describe the picture (for screen readers)<input type="text" data-i="alt" value="${esc(img.alt)}"></label>
+    <div class="move-row">
+      <button type="button" class="adm-btn small" data-p="move-up">↑ Move up</button>
+      <button type="button" class="adm-btn small" data-p="move-down">↓ Move down</button>
+    </div>
     <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delimg">Delete picture</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
   (pop.querySelector('[data-i="al"]') as HTMLSelectElement).value = al;
   placePop(img);
@@ -688,7 +1185,139 @@ function bindGlobals(): void {
   document.addEventListener('mousedown', (e) => {
     const t = e.target as HTMLElement;
     if (tbar && !tbar.hidden && !tbar.contains(t) && !editorEl()?.contains(t)) tbar.hidden = true;
-    if (pop && !pop.hidden && !pop.contains(t) && !t.closest('a.cms-btn') && !(t instanceof HTMLImageElement)) closePop();
+    if (pop && !pop.hidden && !pop.contains(t) && !t.closest('a.cms-btn, .file-chip, .embed-frame, .cms-box-bar') && !(t instanceof HTMLImageElement)) closePop();
+  });
+
+  // Live drag & corner resize for .cms-box
+  document.addEventListener('pointerdown', (e) => {
+    if (!document.body.classList.contains('admin-mode') || S.htmlMode) return;
+    const t = e.target as HTMLElement;
+    const dragBtn = t.closest<HTMLElement>('.box-drag');
+    const resizeHandle = t.closest<HTMLElement>('.cms-box-resizer');
+    const box = (dragBtn || resizeHandle)?.closest<HTMLElement>('.cms-box');
+    const ed = editorEl();
+    if (!box || !ed) return;
+    e.preventDefault();
+    closePop();
+    tbar.hidden = true;
+    const er = ed.getBoundingClientRect(), br = box.getBoundingClientRect();
+    const readout = document.createElement('div');
+    readout.className = 'drag-readout';
+    readout.style.left = `${e.clientX + 12}px`;
+    readout.style.top = `${e.clientY + 12}px`;
+    document.body.appendChild(readout);
+    if (dragBtn) {
+      box.classList.add('dragging');
+      dragAction = {
+        mode: 'move', box, moved: false, startX: e.clientX, startY: e.clientY,
+        startLeftPx: br.left - er.left, startTopPx: br.top - er.top,
+        startWidthPx: br.width, startHeightPx: br.height, edWidth: Math.max(1, er.width), readout,
+      };
+    } else {
+      box.classList.add('resizing');
+      dragAction = {
+        mode: 'resize', box, moved: true, startX: e.clientX, startY: e.clientY,
+        startLeftPx: br.left - er.left, startTopPx: br.top - er.top,
+        startWidthPx: br.width, startHeightPx: br.height, edWidth: Math.max(1, er.width), readout,
+      };
+    }
+  });
+  document.addEventListener('pointermove', (e) => {
+    const a = dragAction;
+    if (!a) return;
+    const dx = e.clientX - a.startX, dy = e.clientY - a.startY;
+    a.readout.style.left = `${e.clientX + 12}px`;
+    a.readout.style.top = `${e.clientY + 12}px`;
+    if (a.mode === 'move') {
+      if (!a.moved && Math.hypot(dx, dy) < 4) return;
+      a.moved = true;
+      if (a.box.dataset.pos !== 'free') {
+        a.box.dataset.pos = 'free';
+      }
+      const wPct = Math.min(100, Math.max(20, Number(a.box.dataset.w) || 65));
+      const maxX = Math.max(0, 100 - wPct);
+      const rawX = ((a.startLeftPx + dx) / a.edWidth) * 100;
+      const xPct = Math.round(Math.max(0, Math.min(maxX, rawX)) * 2) / 2;
+      const yPx = Math.max(0, Math.round((a.startTopPx + dy) / 4) * 4);
+      a.box.dataset.x = String(xPct);
+      a.box.dataset.y = String(yPx);
+      applyBoxStyle(a.box);
+      a.readout.textContent = `X: ${xPct}% · Y: ${yPx}px`;
+      fitEditorHeight();
+    } else {
+      const wPct = Math.round(Math.max(20, Math.min(100, ((a.startWidthPx + dx) / a.edWidth) * 100)));
+      const hPx = Math.round(Math.max(80, Math.min(1200, a.startHeightPx + dy)));
+      a.box.dataset.w = String(wPct);
+      a.box.dataset.h = String(hPx);
+      applyBoxStyle(a.box);
+      a.readout.textContent = `${wPct}% × ${hPx}px`;
+      fitEditorHeight();
+    }
+    if (!S.dirty) { S.dirty = true; renderTop(); }
+  });
+  const endPointerDrag = () => {
+    if (!dragAction) return;
+    const { box, readout, moved, mode } = dragAction;
+    dragAction = null;
+    box.classList.remove('dragging', 'resizing');
+    readout.remove();
+    if (mode === 'move' && !moved) openBoxPop(box);
+    else { fitEditorHeight(); S.dirty = true; renderTop(); }
+  };
+  document.addEventListener('pointerup', endPointerDrag);
+  document.addEventListener('pointercancel', endPointerDrag);
+
+  // Drag-and-drop reordering for buttons and file/link chips
+  document.addEventListener('dragstart', (e) => {
+    const ed = editorEl();
+    if (!ed || !document.body.classList.contains('admin-mode')) return;
+    const item = (e.target as HTMLElement).closest<HTMLElement>('a.cms-btn, .file-chip');
+    if (!item || !ed.contains(item)) return;
+    dragItem = item;
+    closePop();
+    e.dataTransfer?.setData('text/plain', 'move-block');
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!dragItem) return;
+    const ed = editorEl();
+    const target = (e.target as HTMLElement).closest<HTMLElement>('.cms-box-body, #a-editor');
+    if (!ed || !target || !ed.contains(target)) return;
+    e.preventDefault();
+    ed.querySelectorAll('.drop-over').forEach((n) => { if (n !== target) n.classList.remove('drop-over'); });
+    target.classList.add('drop-over');
+  });
+  document.addEventListener('dragleave', (e) => {
+    const target = (e.target as HTMLElement).closest<HTMLElement>('.drop-over');
+    if (target && !target.contains(e.relatedTarget as Node | null)) target.classList.remove('drop-over');
+  });
+  document.addEventListener('drop', (e) => {
+    if (!dragItem) return;
+    const ed = editorEl();
+    if (!ed) return;
+    e.preventDefault();
+    ed.querySelectorAll('.drop-over').forEach((n) => n.classList.remove('drop-over'));
+    const dropTarget = e.target as HTMLElement;
+    const body = dropTarget.closest<HTMLElement>('.cms-box-body');
+    const wrap = blockWrapper(dragItem);
+    const directBlock = (root: HTMLElement) => {
+      let n: Node | null = dropTarget;
+      while (n && n.parentNode !== root) n = n.parentNode;
+      return n instanceof HTMLElement && n !== wrap ? n : null;
+    };
+    if (body && ed.contains(body)) {
+      const ref = directBlock(body);
+      if (ref) body.insertBefore(wrap, ref); else body.appendChild(wrap);
+    } else if (ed.contains(dropTarget)) {
+      const ref = directBlock(ed);
+      if (ref) ed.insertBefore(wrap, ref); else ed.appendChild(wrap);
+    }
+    dragItem = null;
+    fitEditorHeight();
+    S.dirty = true; renderTop();
+  });
+  document.addEventListener('dragend', () => {
+    dragItem = null;
+    editorEl()?.querySelectorAll('.drop-over').forEach((n) => n.classList.remove('drop-over'));
   });
   window.addEventListener('scroll', () => { if (S?.sel && tbar && !tbar.hidden) placeToolbar(S.sel); }, true);
   window.addEventListener('beforeunload', (e) => { if (S?.dirty && document.body.classList.contains('admin-mode')) { e.preventDefault(); e.returnValue = ''; } });
@@ -699,11 +1328,18 @@ function bindGlobals(): void {
   document.addEventListener('input', (e) => {
     const t = e.target as HTMLElement;
     if (!document.body.classList.contains('admin-mode')) return;
-    if (t.id === 'a-editor' || t.id === 'a-title') { if (!S.dirty) { S.dirty = true; renderTop(); } }
+    if (t.id === 'a-editor' || t.id === 'a-title' || t.id === 'a-html' || editorEl()?.contains(t)) {
+      if (!S.dirty) { S.dirty = true; renderTop(); }
+      if (t.closest('.cms-box')) fitEditorHeight();
+    }
     if (pop.contains(t)) {
       const f = (t as HTMLElement).dataset.f;
       if (f === 'preset') { if ((t as HTMLSelectElement).value) { (pop.querySelector('[data-f="url"]') as HTMLInputElement).value = (t as HTMLSelectElement).value; } }
-      if (S.btn) updateButton(); else if (S.img) updateImage();
+      if (S.btn) updateButton();
+      else if (S.img) updateImage();
+      else if (S.box) updateBox();
+      else if (S.chip) updateFileChip();
+      else if (S.embed) updateEmbed();
     }
   });
   document.addEventListener('change', (e) => {
@@ -713,26 +1349,100 @@ function bindGlobals(): void {
       S.dirty = true; renderTop(); toast('Picture framing changed — click Publish to save.');
       return;
     }
-    if (pop?.contains(e.target as Node)) { if (S.btn) updateButton(); else if (S.img) updateImage(); }
+    if (pop?.contains(e.target as Node)) {
+      if (S.btn) updateButton();
+      else if (S.img) updateImage();
+      else if (S.box) updateBox();
+      else if (S.chip) updateFileChip();
+      else if (S.embed) updateEmbed();
+    }
   });
   pop?.addEventListener('click', () => {});
   document.addEventListener('click', (e) => {
     if (!document.body.classList.contains('admin-mode')) return;
     const t = e.target as HTMLElement;
+    const presetBtn = t.closest<HTMLElement>('[data-bpreset]');
+    if (presetBtn && pop.contains(presetBtn) && S.box) {
+      const p = BOX_PRESETS[Number(presetBtn.dataset.bpreset)];
+      if (p) {
+        const s = (k: string, v: string) => { const inp = pop.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-bx="${k}"]`); if (inp) inp.value = v; };
+        s('fill', p.fill); s('bg1', p.bg1); s('bg2', p.bg2); s('tc', p.tc); s('bc', p.bc); s('bw', p.bw);
+        updateBox();
+      }
+      return;
+    }
     const p = t.closest<HTMLElement>('[data-p]');
     if (p && pop.contains(p)) {
-      if (p.dataset.p === 'close') closePop();
-      if (p.dataset.p === 'delete' && S.btn) { S.btn.closest('p')?.remove() ?? S.btn.remove(); S.dirty = true; closePop(); renderTop(); }
-      if (p.dataset.p === 'delimg' && S.img) { S.img.remove(); S.dirty = true; closePop(); renderTop(); }
+      const actP = p.dataset.p;
+      if (actP === 'close') closePop();
+      else if (actP === 'delete' && S.btn) { blockWrapper(S.btn).remove(); S.dirty = true; closePop(); renderTop(); }
+      else if (actP === 'delimg' && S.img) { S.img.remove(); S.dirty = true; closePop(); renderTop(); }
+      else if (actP === 'delfile' && S.chip) { blockWrapper(S.chip).remove(); S.dirty = true; closePop(); renderTop(); }
+      else if (actP === 'delembed' && S.embed) { S.embed.remove(); S.dirty = true; closePop(); renderTop(); }
+      else if (actP === 'delbox' && S.box) { S.box.remove(); fitEditorHeight(); S.dirty = true; closePop(); renderTop(); }
+      else if (actP === 'dupbox' && S.box) {
+        const copy = S.box.cloneNode(true) as HTMLElement;
+        copy.classList.remove('sel');
+        if (copy.dataset.pos === 'free') copy.dataset.y = String((Number(copy.dataset.y) || 0) + 28);
+        S.box.after(copy);
+        enhanceBoxes();
+        fitEditorHeight();
+        S.dirty = true; renderTop();
+        openBoxPop(copy);
+      } else if (actP === 'zup' && S.box) {
+        const zi = pop.querySelector<HTMLInputElement>('[data-bx="z"]')!;
+        zi.value = String(Math.min(50, (Number(zi.value) || 1) + 1));
+        updateBox();
+      } else if (actP === 'zdown' && S.box) {
+        const zi = pop.querySelector<HTMLInputElement>('[data-bx="z"]')!;
+        zi.value = String(Math.max(0, (Number(zi.value) || 1) - 1));
+        updateBox();
+      } else if (actP === 'box-auto-h' && S.box) {
+        delete S.box.dataset.h;
+        updateBox();
+      } else if (actP === 'box-auto-tc' && S.box) {
+        const bg1 = (pop.querySelector('[data-bx="bg1"]') as HTMLInputElement).value;
+        (pop.querySelector('[data-bx="tc"]') as HTMLInputElement).value = autoTextColor(bg1);
+        updateBox();
+      } else if (actP === 'move-up' || actP === 'move-down') {
+        const target = S.box || S.btn || S.chip || S.img || S.embed;
+        if (target) { moveBlock(target, actP === 'move-up' ? -1 : 1); placePop(target); }
+      } else if (actP === 'align-left' || actP === 'align-center' || actP === 'align-right') {
+        const target = S.btn || S.chip || S.embed;
+        if (target) { alignBlock(target, actP.slice(6) as 'left' | 'center' | 'right'); placePop(target); }
+      }
       return;
     }
     const ed = editorEl();
     if (ed && ed.contains(t)) {
+      const bact = t.closest<HTMLElement>('[data-bact]');
+      if (bact) {
+        e.preventDefault();
+        const box = bact.closest<HTMLElement>('.cms-box');
+        if (!box) return;
+        const ba = bact.dataset.bact;
+        if (ba === 'style') openBoxPop(box);
+        else if (ba === 'up') moveBlock(box, -1);
+        else if (ba === 'down') moveBlock(box, 1);
+        else if (ba === 'dup') {
+          const copy = box.cloneNode(true) as HTMLElement;
+          copy.classList.remove('sel');
+          if (copy.dataset.pos === 'free') copy.dataset.y = String((Number(copy.dataset.y) || 0) + 28);
+          box.after(copy);
+          enhanceBoxes(); fitEditorHeight(); S.dirty = true; renderTop();
+        } else if (ba === 'del') {
+          if (S.box === box) closePop();
+          box.remove(); fitEditorHeight(); S.dirty = true; renderTop();
+        }
+        return;
+      }
       const b = t.closest<HTMLAnchorElement>('a.cms-btn');
       if (b) { e.preventDefault(); openButtonPop(b); return; }
       if (t instanceof HTMLImageElement) { e.preventDefault(); openImagePop(t); return; }
-      const fc = t.closest<HTMLElement>('.file-chip');
-      if (fc) { e.preventDefault(); void (async () => { const r = await modal({ title: 'Downloadable file', fields: [], ok: 'Keep', extra: [{ key: 'rm', label: 'Remove from page', danger: true }] }); if (r?.action === 'rm') { fc.closest('p')?.remove(); S.dirty = true; renderTop(); } })(); return; }
+      const fc = t.closest<HTMLAnchorElement>('.file-chip');
+      if (fc) { e.preventDefault(); openFilePop(fc); return; }
+      const em = t.closest<HTMLElement>('.embed-frame');
+      if (em) { e.preventDefault(); openEmbedPop(em); return; }
     }
     const el = t.closest<HTMLElement>('[data-act]');
     if (!el || !root().contains(el)) return;
@@ -752,6 +1462,9 @@ async function act(el: HTMLElement): Promise<void> {
     case 'layout': if (S.page) { captureEditor(); S.page.layout = el.dataset.layout as Layout; S.dirty = true; renderPanel(); renderTop(); renderSheet(); if (S.page.layout !== 'none' && !S.page.image) toast('Now upload a photo for this layout.'); } break;
     case 'pick-photo': pickFile('a-photo-file', uploadPhoto); break;
     case 'remove-photo': if (S.page) { captureEditor(); S.page.image = null; S.dirty = true; renderPanel(); renderTop(); renderSheet(); } break;
+    case 'mode-visual': switchEditorMode(false); break;
+    case 'mode-html': switchEditorMode(true); break;
+    case 'add-box': addBox(); break;
     case 'add-button': addButton(); break;
     case 'add-picture': pickFile('a-img-file', async (f) => { toast('Uploading picture…'); const { url } = await api.upload(f); insertHtml(`<p><img <!--ID--> src="${appUrl(url)}" alt="" style="width:50%;border-radius:14px"></p>`); toast('Picture added — click it to resize or move it.'); }); break;
     case 'add-file': await addFileLink(); break;

@@ -107,6 +107,7 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
 }
 
 let scrollCleanup: (() => void) | null = null;
+let pageCleanup: (() => void) | null = null;
 
 export function wireShell(root: HTMLElement): void {
   const btn = root.querySelector<HTMLButtonElement>('.menu-btn');
@@ -210,6 +211,8 @@ export function wireShell(root: HTMLElement): void {
     });
   }
   scrollCleanup = () => {
+    pageCleanup?.();
+    pageCleanup = null;
     document.removeEventListener('keydown', onEscape);
     window.removeEventListener('scroll', onScroll);
     io?.disconnect();
@@ -336,7 +339,7 @@ export function renderPage(page: Page, site: Site, related: PageSummary[] = []):
   if (page.special === 'contact') return contactPage(page, site);
   // Text-only pages made of several sections use the full width as two columns instead of one long narrow strip.
   const parts = page.html.split(/(?=<h2[\s>])/).filter((x) => x.trim());
-  const useCols = page.type === 'page' && parts.length >= 4 && !/<iframe|class="gallery"/.test(page.html) && !page.special;
+  const useCols = page.type === 'page' && parts.length >= 4 && !/<iframe|class="[^"]*(?:gallery|cms-box|embed-frame|cms-html-block)/.test(page.html) && !page.special;
   const body = useCols
     ? `<div class="prose cols">${parts.map((x) => `<div class="blk">${x}</div>`).join('')}</div>`
     : `<div class="prose">${page.html}</div>`;
@@ -403,7 +406,7 @@ function contactForm(): string {
 }
 
 function wireLightbox(root: HTMLElement): void {
-  const imgs = Array.from(root.querySelectorAll<HTMLImageElement>('.article-split figure img, .split figure img, .prose img, .prose .gallery img')).filter((im) => !im.classList.contains('honey-pic') && !!im.getAttribute('src'));
+  const imgs = Array.from(root.querySelectorAll<HTMLImageElement>('.article-split figure img, .split figure img, .prose img, .prose .gallery img')).filter((im) => !im.classList.contains('honey-pic') && !im.closest('a') && !!im.getAttribute('src'));
   if (!imgs.length) return;
   let idx = 0;
   let box: HTMLElement | null = null;
@@ -473,7 +476,31 @@ function wireLightbox(root: HTMLElement): void {
   });
 }
 
+function fitFreeBoxes(root: HTMLElement): void {
+  root.querySelectorAll<HTMLElement>('.prose').forEach((prose) => {
+    const freeBoxes = Array.from(prose.querySelectorAll<HTMLElement>('.cms-box[data-pos="free"]'));
+    if (!freeBoxes.length || window.innerWidth <= 768) {
+      prose.style.minHeight = '';
+      return;
+    }
+    prose.style.minHeight = '';
+    const maxBottom = Math.max(
+      prose.scrollHeight,
+      ...freeBoxes.map((b) => b.offsetTop + b.offsetHeight + 28),
+    );
+    prose.style.minHeight = `${maxBottom}px`;
+  });
+}
+
 export function wirePage(root: HTMLElement): void {
+  pageCleanup?.();
+  pageCleanup = null;
+  fitFreeBoxes(root);
+  if (root.querySelector('.cms-box[data-pos="free"]')) {
+    const onResize = () => fitFreeBoxes(root);
+    window.addEventListener('resize', onResize, { passive: true });
+    pageCleanup = () => window.removeEventListener('resize', onResize);
+  }
   wireLightbox(root);
   root.querySelector<HTMLButtonElement>('[data-share]')?.addEventListener('click', async () => {
     const url = location.href;
