@@ -26,12 +26,14 @@ type Tab = 'pages' | 'picture' | 'files' | 'site';
 interface State {
   site: Site; pages: PageSummary[]; page: Page | null; tab: Tab; dirty: boolean; root: HTMLElement;
   invalidate: () => Promise<void>; sel: Range | null; btn: HTMLAnchorElement | null; img: HTMLImageElement | null;
-  box: HTMLElement | null; chip: HTMLAnchorElement | null; embed: HTMLElement | null; htmlMode: boolean; user: string;
+  box: HTMLElement | null; chip: HTMLAnchorElement | null; embed: HTMLElement | null;
+  htmlMode: boolean; mobilePreview: boolean; hist: string[]; histIdx: number; user: string;
 }
 let S: State;
 let globalsBound = false;
 let tbar: HTMLElement, pop: HTMLElement;
 let suppressEnterUntil = 0;
+let histTimer = 0;
 let dragItem: HTMLElement | null = null;
 let dragAction: {
   mode: 'move' | 'resize';
@@ -124,17 +126,19 @@ function sanitizeHtml(raw: string, fallbackIframeTitle = 'Embedded content', def
 
 /* ---------- generic modal ---------- */
 interface Field { key: string; label: string; type: 'text' | 'select' | 'textarea'; value?: string; options?: [string, string][]; placeholder?: string }
-function modal(o: { title: string; fields: Field[]; ok?: string; note?: string; extra?: { key: string; label: string; danger?: boolean }[] }): Promise<{ action: string; values: Record<string, string> } | null> {
+function modal(o: { title: string; fields: Field[]; ok?: string; okDanger?: boolean; warn?: string; note?: string; extra?: { key: string; label: string; danger?: boolean }[] }): Promise<{ action: string; values: Record<string, string> } | null> {
   return new Promise((resolve) => {
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
-    bg.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-label="${esc(o.title)}"><h3>${esc(o.title)}</h3>${o.note ? `<p class="muted" style="margin:0;font-size:.85rem">${o.note}</p>` : ''}
+    bg.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-label="${esc(o.title)}"><h3>${esc(o.title)}</h3>
+      ${o.warn ? `<div class="modal-warn">${o.warn}</div>` : ''}
+      ${o.note ? `<p class="muted" style="margin:0;font-size:.85rem">${o.note}</p>` : ''}
       ${o.fields.map((f) => `<label>${esc(f.label)}${f.type === 'select'
         ? `<select name="${f.key}">${(f.options || []).map(([v, l]) => `<option value="${esc(v)}"${v === f.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
         : f.type === 'textarea' ? `<textarea name="${f.key}" rows="3" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>`
           : `<input type="text" name="${f.key}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off">`}</label>`).join('')}
       <div class="foot">${(o.extra || []).map((e) => `<button type="button" class="adm-btn ${e.danger ? 'danger' : ''}" data-x="${e.key}" style="margin-right:auto">${esc(e.label)}</button>`).join('')}
-        <button type="button" class="adm-btn" data-x="cancel">Cancel</button><button type="submit" class="adm-btn primary">${esc(o.ok || 'OK')}</button></div></form>`;
+        <button type="button" class="adm-btn" data-x="cancel">Cancel</button><button type="submit" class="adm-btn ${o.okDanger ? 'danger-fill' : 'primary'}">${esc(o.ok || 'OK')}</button></div></form>`;
     document.body.appendChild(bg);
     const form = bg.querySelector('form')!;
     const done = (action: string | null) => {
@@ -166,7 +170,7 @@ export async function mountAdmin(app: HTMLElement, site: Site, invalidate: () =>
   }
   document.documentElement.dataset.theme = site.theme;
   const pages = await api.pages(undefined, true);
-  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, box: null, chip: null, embed: null, htmlMode: false, user: me.user || 'staff' };
+  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, box: null, chip: null, embed: null, htmlMode: false, mobilePreview: false, hist: [], histIdx: -1, user: me.user || 'staff' };
   tbar?.remove(); pop?.remove();
   tbar = document.createElement('div'); tbar.className = 'float-bar tbar'; tbar.hidden = true; tbar.id = 'tbar';
   pop = document.createElement('div'); pop.className = 'float-bar pop'; pop.hidden = true; pop.id = 'pop';
@@ -193,10 +197,13 @@ function renderFrame(): void {
       <div class="adm-top">
         <div class="adm-crumb" id="a-crumb"></div>
         <div class="adm-actions">
-          <button class="adm-btn" data-act="settings" id="a-settings">Page settings</button>
+          <button type="button" class="adm-btn" data-act="undo" id="a-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↩ Undo</button>
+          <button type="button" class="adm-btn" data-act="redo" id="a-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↪ Redo</button>
+          <button type="button" class="adm-btn" data-act="settings" id="a-settings">Page settings</button>
+          <button type="button" class="adm-btn danger" data-act="delete-page" id="a-delete">Delete</button>
           <a class="adm-btn" id="a-preview" href="${appUrl('/')}" target="_blank" rel="noopener">Preview ↗</a>
           <a class="adm-btn" href="${appUrl('/')}">Exit</a>
-          <button class="adm-btn primary" data-act="save" id="a-save">Publish</button>
+          <button type="button" class="adm-btn primary" data-act="save" id="a-save">Publish</button>
         </div>
       </div>
       <div class="adm-body" id="a-body"></div>
@@ -288,13 +295,69 @@ function pagePath(): string {
   const f = findMenuItem(S.site.menu, (m) => m.slug === p.slug);
   return f?.parent ? `${f.parent.title} / ${p.title}` : p.title;
 }
+function syncHistoryButtons(): void {
+  const u = document.getElementById('a-undo') as HTMLButtonElement | null;
+  const r = document.getElementById('a-redo') as HTMLButtonElement | null;
+  if (u) u.disabled = !S.page || S.histIdx <= 0;
+  if (r) r.disabled = !S.page || S.histIdx >= S.hist.length - 1;
+}
+function resetHistory(): void {
+  window.clearTimeout(histTimer);
+  const snap = S.page ? (S.htmlMode ? (htmlEl()?.value || S.page.html) : cleanEditorHtml()) : '';
+  S.hist = S.page ? [snap] : [];
+  S.histIdx = S.page ? 0 : -1;
+  syncHistoryButtons();
+}
+function pushHistory(immediate = false): void {
+  if (!S.page) return;
+  const run = () => {
+    const snap = S.htmlMode ? (htmlEl()?.value || '') : cleanEditorHtml();
+    if (S.hist[S.histIdx] === snap) return;
+    S.hist = S.hist.slice(0, S.histIdx + 1);
+    S.hist.push(snap);
+    if (S.hist.length > 40) S.hist.shift();
+    S.histIdx = S.hist.length - 1;
+    syncHistoryButtons();
+  };
+  window.clearTimeout(histTimer);
+  if (immediate) run();
+  else histTimer = window.setTimeout(run, 380);
+}
+function applyHistory(dir: -1 | 1): void {
+  if (!S.page) return;
+  window.clearTimeout(histTimer);
+  const next = S.histIdx + dir;
+  if (next < 0 || next >= S.hist.length) return;
+  S.histIdx = next;
+  const snap = S.hist[next];
+  closePop();
+  tbar.hidden = true;
+  if (S.htmlMode) {
+    const ta = htmlEl();
+    if (ta) ta.value = snap;
+  } else {
+    const ed = editorEl();
+    if (ed) {
+      ed.innerHTML = rewriteHtmlBase(snap);
+      lockInlineBlocks();
+      enhanceBoxes();
+      fitEditorHeight();
+    }
+  }
+  S.dirty = true;
+  renderTop();
+  syncHistoryButtons();
+}
+
 function renderTop(): void {
   const p = S.page;
   document.getElementById('a-crumb')!.innerHTML = p ? `Editing: <b>${esc(pagePath())}</b>${S.dirty ? ' <span style="color:#b45309">• unsaved changes</span>' : ''}` : 'Choose a page on the left to start editing';
   (document.getElementById('a-settings') as HTMLButtonElement).disabled = !p;
+  (document.getElementById('a-delete') as HTMLButtonElement).disabled = !p;
   (document.getElementById('a-save') as HTMLButtonElement).disabled = !p;
   const prev = document.getElementById('a-preview') as HTMLAnchorElement;
   prev.href = appUrl(p ? (p.type === 'article' ? `/news/${p.slug}` : `/${p.slug}`) : '/');
+  syncHistoryButtons();
 }
 
 function renderDashboard(): string {
@@ -346,12 +409,18 @@ function renderSheet(): void {
   const bgStyle = L === 'background' && p.image ? `style="background:linear-gradient(135deg,rgba(5,46,22,.7),rgba(21,128,61,.5)),url('${esc(appUrl(p.image))}') center/cover"` : '';
   body.innerHTML = `<div class="sheet-bar">
       <span class="adm-hint-pill">✨ Highlight text to format, click any box/button to style, or drag <b>⋮⋮ Move</b> and the bottom-right corner to place &amp; resize.</span>
-      <div class="mode-toggle" role="group" aria-label="Editor view mode">
-        <button type="button" class="adm-btn pill ${!S.htmlMode ? 'on' : ''}" data-act="mode-visual">Visual</button>
-        <button type="button" class="adm-btn pill ${S.htmlMode ? 'on' : ''}" data-act="mode-html">HTML</button>
+      <div class="sheet-controls">
+        <div class="mode-toggle" role="group" aria-label="Preview screen width">
+          <button type="button" class="adm-btn pill ${!S.mobilePreview ? 'on' : ''}" data-act="vp-desktop">Desktop</button>
+          <button type="button" class="adm-btn pill ${S.mobilePreview ? 'on' : ''}" data-act="vp-mobile">Phone</button>
+        </div>
+        <div class="mode-toggle" role="group" aria-label="Editor view mode">
+          <button type="button" class="adm-btn pill ${!S.htmlMode ? 'on' : ''}" data-act="mode-visual">Visual</button>
+          <button type="button" class="adm-btn pill ${S.htmlMode ? 'on' : ''}" data-act="mode-html">HTML</button>
+        </div>
       </div>
     </div>
-    <div class="sheet layout-${L}" ${bgStyle}>${photo}
+    <div class="sheet layout-${L}${S.mobilePreview ? ' mobile-preview' : ''}" ${bgStyle}>${photo}
       <div class="sheet-inner">
         <input class="title-input" id="a-title" value="${esc(p.title)}" aria-label="Page title" placeholder="Page title">
         <div class="doc-editor admin-canvas" id="a-editor" contenteditable="true" spellcheck="true" aria-label="Page content"${S.htmlMode ? ' hidden' : ''}>${rewriteHtmlBase(p.html)}</div>
@@ -430,6 +499,7 @@ function switchEditorMode(toHtml: boolean): void {
   }
   document.querySelector('[data-act="mode-visual"]')?.classList.toggle('on', !S.htmlMode);
   document.querySelector('[data-act="mode-html"]')?.classList.toggle('on', S.htmlMode);
+  pushHistory(true);
 }
 
 /* ---------- page actions ---------- */
@@ -444,7 +514,9 @@ async function openPage(slug: string): Promise<void> {
     S.dirty = false;
     S.sel = null;
     S.htmlMode = false;
+    S.mobilePreview = false;
     renderPanel(); renderTop(); renderSheet();
+    resetHistory();
   } catch { toast('Could not open that page.', 'err'); }
 }
 async function savePage(): Promise<void> {
@@ -480,13 +552,56 @@ function applyLocation(slug: string, title: string, loc: string): void {
   if (parent) { parent.children = parent.children || []; parent.children.push({ id: keep.id, title: keep.title, slug }); }
 }
 
+function pageTemplateHtml(tpl: string): string {
+  const donate = esc(S.site.donateUrl);
+  if (tpl === 'event') {
+    return `<p>Share event overview, date, location, and registration details here.</p>
+<div class="cms-box" data-pos="flow" data-align="full" data-fill="gradient" data-bg1="#f0fdf4" data-bg2="#dcfce7" data-angle="135" data-tc="#0f172a" data-bw="1" data-bc="#86efac" data-bs="solid" data-rad="16" data-pad="22" data-sh="soft" data-w="100" data-z="2"><div class="cms-box-body"><h2>Join &amp; Support</h2><p>Date, time, and park location details. Click below to participate or donate.</p><p><a class="cms-btn" href="${donate}" target="_blank" rel="noopener" data-style="solid" data-bg1="#14532d" data-bg2="#15803d" data-text="light" data-size="md" data-radius="999px" style="padding:11px 24px;font-size:15px;border-radius:999px;background:#14532d;color:#ffffff;border:0;box-shadow:0 6px 14px rgba(15,23,42,.18)">Donate Now ↗</a></p></div></div><p><br></p>`;
+  }
+  if (tpl === 'two-col') {
+    return `<div class="cms-box" data-pos="flow" data-align="side" data-fill="gradient" data-bg1="#f0fdf4" data-bg2="#dcfce7" data-angle="135" data-tc="#0f172a" data-bw="1" data-bc="#86efac" data-bs="solid" data-rad="16" data-pad="22" data-sh="soft" data-w="48" data-z="2"><div class="cms-box-body"><h2>Program Highlights</h2><p>Describe key highlights, dates, or community impact in this left card.</p></div></div><div class="cms-box" data-pos="flow" data-align="side" data-fill="gradient" data-bg1="#fffbeb" data-bg2="#fef3c7" data-angle="135" data-tc="#0f172a" data-bw="2" data-bc="#f59e0b" data-bs="solid" data-rad="16" data-pad="22" data-sh="soft" data-w="48" data-z="2"><div class="cms-box-body"><h2>Get Involved</h2><p>Share ways to volunteer, attend, or contribute in this right card.</p></div></div><p><br></p>`;
+  }
+  if (tpl === 'banner') {
+    return `<div class="cms-box" data-pos="flow" data-align="full" data-fill="gradient" data-bg1="#14532d" data-bg2="#166534" data-angle="135" data-tc="#ffffff" data-bw="0" data-bc="#14532d" data-bs="solid" data-rad="16" data-pad="32" data-sh="lg" data-w="100" data-z="2"><div class="cms-box-body"><h2>Featured Initiative</h2><p>Write a short inspiring introduction for this page.</p></div></div><h2>Details</h2><p>Add complete event or program details below.</p>`;
+  }
+  return '<p>Start typing here…</p>';
+}
+
+async function confirmAndDeletePage(): Promise<void> {
+  const p = S.page;
+  if (!p) return;
+  const r = await modal({
+    title: 'Delete page permanently?',
+    warn: `Are you sure you want to delete <b>"${esc(p.title)}"</b>? This will remove it from your website and navigation menu. <b>This page will be deleted permanently and cannot be undone.</b>`,
+    fields: [],
+    ok: 'Delete permanently',
+    okDanger: true,
+  });
+  if (!r) return;
+  const found = findMenuItem(S.site.menu, (m) => m.slug === p.slug);
+  try {
+    await api.deletePage(p.slug);
+    removeMenuItem(S.site, found?.item.id || '');
+    if (p.type === 'page') await api.saveSite(S.site);
+    S.pages = S.pages.filter((x) => x.slug !== p.slug);
+    S.page = null; S.dirty = false; S.mobilePreview = false; S.htmlMode = false;
+    resetHistory();
+    await S.invalidate();
+    renderPanel(); renderTop(); renderSheet();
+    toast('Page deleted permanently.');
+  } catch (e: any) { toast(e.message, 'err'); }
+}
+
 async function newPage(kind: 'page' | 'article'): Promise<void> {
   if (!(await confirmLeave())) return;
   const r = await modal({
     title: kind === 'page' ? 'Create a new page' : 'Create a news article',
     fields: [
       { key: 'title', label: 'Title', type: 'text', placeholder: kind === 'page' ? 'e.g., Fall Harvest Festival 2027' : 'e.g., Summer Concert Series Recap' },
-      ...(kind === 'page' ? [{ key: 'loc', label: 'Where should it appear in the menu?', type: 'select' as const, value: 'top', options: locationOptions() }] : []),
+      ...(kind === 'page' ? [
+        { key: 'loc', label: 'Where should it appear in the menu?', type: 'select' as const, value: 'top', options: locationOptions() },
+        { key: 'tpl', label: 'Starter layout template', type: 'select' as const, value: 'blank', options: [['blank', 'Blank page'], ['event', 'Event + Donate card'], ['two-col', 'Two side-by-side boxes'], ['banner', 'Highlight banner + details']] as [string, string][] },
+      ] : []),
     ],
     ok: 'Create',
   });
@@ -497,16 +612,18 @@ async function newPage(kind: 'page' | 'article'): Promise<void> {
   const taken = (s: string) => RESERVED.has(s) || S.pages.some((p) => p.slug === s);
   let n = 2; const base = slug;
   while (taken(slug)) slug = `${base}-${n++}`;
-  const page: Page = { slug, type: kind, title, html: '<p>Start typing here…</p>', layout: 'none', image: null, published: true, order: kind === 'article' ? -1 : undefined, summary: '' };
+  const html = kind === 'page' ? pageTemplateHtml(r.values.tpl || 'blank') : '<p>Start typing here…</p>';
+  const page: Page = { slug, type: kind, title, html, layout: 'none', image: null, published: true, order: kind === 'article' ? -1 : undefined, summary: '' };
   try {
     await api.savePage(page);
     if (kind === 'page') { applyLocation(slug, title, r.values.loc); await api.saveSite(S.site); }
-    const { html, ...sum } = page;
+    const { html: _h, ...sum } = page;
     S.pages.push(sum);
-    S.page = page; S.dirty = false; S.htmlMode = false;
+    S.page = page; S.dirty = false; S.htmlMode = false; S.mobilePreview = false;
     await S.invalidate();
     S.tab = 'pages';
     renderPanel(); renderTop(); renderSheet();
+    resetHistory();
     toast('Page created — start typing!');
     (editorEl() as HTMLElement | null)?.focus();
   } catch (e: any) { toast(`Could not create page: ${e.message}`, 'err'); }
@@ -526,20 +643,7 @@ async function pageSettings(): Promise<void> {
     ...(p.type === 'page' && found ? [{ key: 'up', label: '↑ Move up' }, { key: 'down', label: '↓ Move down' }] : []),
     { key: 'delete', label: 'Delete page', danger: true }] });
   if (!r) return;
-  if (r.action === 'delete') {
-    if (!window.confirm(`Delete "${p.title}" permanently? This cannot be undone.`)) return;
-    try {
-      await api.deletePage(p.slug);
-      removeMenuItem(S.site, found?.item.id || '');
-      if (p.type === 'page') await api.saveSite(S.site);
-      S.pages = S.pages.filter((x) => x.slug !== p.slug);
-      S.page = null; S.dirty = false;
-      await S.invalidate();
-      renderPanel(); renderTop(); renderSheet();
-      toast('Page deleted.');
-    } catch (e: any) { toast(e.message, 'err'); }
-    return;
-  }
+  if (r.action === 'delete') { await confirmAndDeletePage(); return; }
   if (r.action === 'up' || r.action === 'down') {
     const list = found!.parent ? found!.parent.children! : S.site.menu;
     const i = list.findIndex((m) => m.id === found!.item.id);
@@ -604,6 +708,7 @@ function insertHtml(html: string): HTMLElement | null {
   S.dirty = true; renderTop();
   const el = document.getElementById(id) as HTMLElement | null;
   lockInlineBlocks();
+  pushHistory(true);
   return el;
 }
 const btnStyle = (b: { style: string; bg1: string; bg2: string; text: string; size: string; radius: string }) => {
@@ -662,6 +767,7 @@ function insertBlockElement(el: HTMLElement): HTMLElement | null {
   fitEditorHeight();
   S.dirty = true;
   renderTop();
+  pushHistory(true);
   return el;
 }
 
@@ -831,6 +937,7 @@ function addBox(): void {
   fitEditorHeight();
   S.dirty = true;
   renderTop();
+  pushHistory(true);
   openBoxPop(box);
 }
 
@@ -894,7 +1001,7 @@ function exec(cmd: string, val?: string): void {
   restore();
   document.execCommand('styleWithCSS', false, 'true');
   document.execCommand(cmd, false, val);
-  S.dirty = true; renderTop();
+  S.dirty = true; renderTop(); pushHistory(true);
   const sel = window.getSelection(); if (sel?.rangeCount) { S.sel = sel.getRangeAt(0).cloneRange(); placeToolbar(S.sel); }
 }
 function applyPx(px: number): void {
@@ -911,7 +1018,7 @@ function applyPx(px: number): void {
     while (f.firstChild) span.appendChild(f.firstChild);
     f.replaceWith(span);
   });
-  S.dirty = true; renderTop();
+  S.dirty = true; renderTop(); pushHistory(true);
 }
 function stepPx(d: number): void { applyPx((Number((document.getElementById('px') as HTMLInputElement).value) || 16) + d); }
 async function addLink(): Promise<void> {
@@ -977,6 +1084,7 @@ function moveBlock(el: HTMLElement, dir: -1 | 1): void {
   fitEditorHeight();
   S.dirty = true;
   renderTop();
+  pushHistory(true);
 }
 
 function alignBlock(el: HTMLElement, align: 'left' | 'center' | 'right'): void {
@@ -996,6 +1104,7 @@ function alignBlock(el: HTMLElement, align: 'left' | 'center' | 'right'): void {
   }
   S.dirty = true;
   renderTop();
+  pushHistory(true);
 }
 
 /* ---------- box popover ---------- */
@@ -1075,6 +1184,7 @@ function updateBox(): void {
   fitEditorHeight();
   S.dirty = true;
   renderTop();
+  pushHistory(false);
 }
 
 /* ---------- button popover ---------- */
@@ -1123,6 +1233,7 @@ function updateButton(): void {
     bw.innerHTML = wcagBadgeHtml(fg, bg);
   }
   S.dirty = true; renderTop();
+  pushHistory(false);
 }
 
 /* ---------- file / link box popover ---------- */
@@ -1166,6 +1277,7 @@ function updateFileChip(): void {
   const w = document.getElementById('fc-wcag');
   if (w) w.innerHTML = wcagBadgeHtml(tc, bg);
   S.dirty = true; renderTop();
+  pushHistory(false);
 }
 
 /* ---------- embed popover ---------- */
@@ -1219,6 +1331,7 @@ function updateEmbed(): void {
     if (t !== undefined) ifr.setAttribute('title', t.trim() || 'Embedded content');
   }
   S.dirty = true; renderTop();
+  pushHistory(false);
 }
 
 /* ---------- picture popover ---------- */
@@ -1249,6 +1362,7 @@ function updateImage(): void {
   else if (al === 'left' || al === 'right') { i.style.float = al; i.style.margin = al === 'left' ? '.3rem 1.2rem .8rem 0' : '.3rem 0 .8rem 1.2rem'; i.style.display = ''; }
   else i.style.display = '';
   S.dirty = true; renderTop();
+  pushHistory(false);
 }
 
 /* ---------- global wiring ---------- */
@@ -1357,7 +1471,7 @@ function bindGlobals(): void {
     box.classList.remove('dragging', 'resizing');
     readout.remove();
     if (mode === 'move' && !moved) openBoxPop(box);
-    else { fitEditorHeight(); S.dirty = true; renderTop(); }
+    else { fitEditorHeight(); S.dirty = true; renderTop(); pushHistory(true); }
   };
   document.addEventListener('pointerup', endPointerDrag);
   document.addEventListener('pointercancel', endPointerDrag);
@@ -1409,6 +1523,7 @@ function bindGlobals(): void {
     dragItem = null;
     fitEditorHeight();
     S.dirty = true; renderTop();
+    pushHistory(true);
   });
   document.addEventListener('dragend', () => {
     dragItem = null;
@@ -1418,7 +1533,14 @@ function bindGlobals(): void {
   window.addEventListener('beforeunload', (e) => { if (S?.dirty && document.body.classList.contains('admin-mode')) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('keydown', (e) => {
     if (!document.body.classList.contains('admin-mode')) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void savePage(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void savePage(); return; }
+    if (S.page && (e.ctrlKey || e.metaKey)) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.modal') || target?.id === 'a-title') return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey && S.histIdx > 0) { e.preventDefault(); applyHistory(-1); }
+      else if ((k === 'y' || (k === 'z' && e.shiftKey)) && S.histIdx < S.hist.length - 1) { e.preventDefault(); applyHistory(1); }
+    }
   });
   document.addEventListener('input', (e) => {
     const t = e.target as HTMLElement;
@@ -1426,6 +1548,7 @@ function bindGlobals(): void {
     if (t.id === 'a-editor' || t.id === 'a-title' || t.id === 'a-html' || editorEl()?.contains(t)) {
       if (!S.dirty) { S.dirty = true; renderTop(); }
       if (t.closest('.cms-box')) fitEditorHeight();
+      if (t.id !== 'a-title') pushHistory(false);
     }
     if (pop.contains(t)) {
       const f = (t as HTMLElement).dataset.f;
@@ -1470,11 +1593,11 @@ function bindGlobals(): void {
     if (p && pop.contains(p)) {
       const actP = p.dataset.p;
       if (actP === 'close') closePop();
-      else if (actP === 'delete' && S.btn) { blockWrapper(S.btn).remove(); S.dirty = true; closePop(); renderTop(); }
-      else if (actP === 'delimg' && S.img) { S.img.remove(); S.dirty = true; closePop(); renderTop(); }
-      else if (actP === 'delfile' && S.chip) { blockWrapper(S.chip).remove(); S.dirty = true; closePop(); renderTop(); }
-      else if (actP === 'delembed' && S.embed) { S.embed.remove(); S.dirty = true; closePop(); renderTop(); }
-      else if (actP === 'delbox' && S.box) { S.box.remove(); fitEditorHeight(); S.dirty = true; closePop(); renderTop(); }
+      else if (actP === 'delete' && S.btn) { blockWrapper(S.btn).remove(); S.dirty = true; closePop(); renderTop(); pushHistory(true); }
+      else if (actP === 'delimg' && S.img) { S.img.remove(); S.dirty = true; closePop(); renderTop(); pushHistory(true); }
+      else if (actP === 'delfile' && S.chip) { blockWrapper(S.chip).remove(); S.dirty = true; closePop(); renderTop(); pushHistory(true); }
+      else if (actP === 'delembed' && S.embed) { S.embed.remove(); S.dirty = true; closePop(); renderTop(); pushHistory(true); }
+      else if (actP === 'delbox' && S.box) { S.box.remove(); fitEditorHeight(); S.dirty = true; closePop(); renderTop(); pushHistory(true); }
       else if (actP === 'dupbox' && S.box) {
         const copy = S.box.cloneNode(true) as HTMLElement;
         copy.classList.remove('sel');
@@ -1483,6 +1606,7 @@ function bindGlobals(): void {
         enhanceBoxes();
         fitEditorHeight();
         S.dirty = true; renderTop();
+        pushHistory(true);
         openBoxPop(copy);
       } else if (actP === 'zup' && S.box) {
         const zi = pop.querySelector<HTMLInputElement>('[data-bx="z"]')!;
@@ -1524,10 +1648,10 @@ function bindGlobals(): void {
           copy.classList.remove('sel');
           if (copy.dataset.pos === 'free') copy.dataset.y = String((Number(copy.dataset.y) || 0) + 28);
           box.after(copy);
-          enhanceBoxes(); fitEditorHeight(); S.dirty = true; renderTop();
+          enhanceBoxes(); fitEditorHeight(); S.dirty = true; renderTop(); pushHistory(true);
         } else if (ba === 'del') {
           if (S.box === box) closePop();
-          box.remove(); fitEditorHeight(); S.dirty = true; renderTop();
+          box.remove(); fitEditorHeight(); S.dirty = true; renderTop(); pushHistory(true);
         }
         return;
       }
@@ -1553,10 +1677,22 @@ async function act(el: HTMLElement): Promise<void> {
     case 'new': await newPage('page'); break;
     case 'new-article': await newPage('article'); break;
     case 'save': await savePage(); break;
+    case 'undo': applyHistory(-1); break;
+    case 'redo': applyHistory(1); break;
     case 'settings': await pageSettings(); break;
+    case 'delete-page': await confirmAndDeletePage(); break;
     case 'layout': if (S.page) { captureEditor(); S.page.layout = el.dataset.layout as Layout; S.dirty = true; renderPanel(); renderTop(); renderSheet(); if (S.page.layout !== 'none' && !S.page.image) toast('Now upload a photo for this layout.'); } break;
     case 'pick-photo': pickFile('a-photo-file', uploadPhoto); break;
     case 'remove-photo': if (S.page) { captureEditor(); S.page.image = null; S.dirty = true; renderPanel(); renderTop(); renderSheet(); } break;
+    case 'vp-desktop':
+    case 'vp-mobile':
+      S.mobilePreview = a === 'vp-mobile';
+      document.querySelector('.sheet')?.classList.toggle('mobile-preview', S.mobilePreview);
+      document.querySelector('[data-act="vp-desktop"]')?.classList.toggle('on', !S.mobilePreview);
+      document.querySelector('[data-act="vp-mobile"]')?.classList.toggle('on', S.mobilePreview);
+      closePop();
+      fitEditorHeight();
+      break;
     case 'mode-visual': switchEditorMode(false); break;
     case 'mode-html': switchEditorMode(true); break;
     case 'add-box': addBox(); break;
