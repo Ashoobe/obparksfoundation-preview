@@ -3,6 +3,7 @@ import { api } from './api';
 import type { Site } from './types';
 import { renderAccessibility, renderDocuments, renderHome, renderNews, renderNotFound, renderPage, renderShell, wireNews, wirePage, wireShell } from './public';
 import { appUrl, rewriteHtmlBase, stripBase } from './util';
+import { syncActiveTranslation } from './translate';
 
 const app = document.getElementById('app')!;
 let site: Site | null = null;
@@ -45,13 +46,13 @@ async function route(): Promise<void> {
   if (!isAdmin) navBar('start');
   try {
     if (isAdmin) {
-      document.body.classList.add('admin-mode');
+      document.body.classList.add('admin-mode', 'notranslate');
       adminMod = adminMod || (await import('./admin'));
       const s = await getSite(true);
       await adminMod.mountAdmin(app, s, async () => { site = null; });
       return;
     }
-    document.body.classList.remove('admin-mode');
+    document.body.classList.remove('admin-mode', 'notranslate');
     const s = await getSite();
     let inner = '';
     let after: (() => void) | undefined;
@@ -82,6 +83,7 @@ async function route(): Promise<void> {
     app.innerHTML = rewriteHtmlBase(renderShell(s, inner, path));
     wireShell(app);
     after?.();
+    syncActiveTranslation();
     window.scrollTo({ top: 0 });
     document.getElementById('main')?.focus({ preventScroll: true });
     const ann = document.getElementById('route-announcer');

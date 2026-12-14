@@ -1,6 +1,7 @@
 import { api } from './api';
 import type { MenuItem, Page, PageSummary, Site } from './types';
 import { esc, isExternal, isTrustedEmbedScript, menuHref, normalizeEmbedUrl, setTitle, toast } from './util';
+import { renderLangPicker, wireLangPicker } from './translate';
 
 const LEAF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22V12m0 0C12 7 7 4 4 4c0 5 3 8 8 8Zm0 0c0-5 5-8 8-8 0 5-3 8-8 8Z"/></svg>';
 const EXT_SR = '<span class="sr-only"> (opens in new tab)</span>';
@@ -41,7 +42,8 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
         <img class="brand-logo" src="/themes/contrib/custom/logo.svg" alt="${esc(site.name)}" width="184" height="55">
       </a>
       <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="main-nav">☰ Menu</button>
-      <nav id="main-nav" class="main-nav" aria-label="Main"><ul>${site.menu.map((m) => navItem(m, currentPath)).join('')}<li class="mob-donate"><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a></li></ul></nav>
+      <nav id="main-nav" class="main-nav" aria-label="Main"><ul>${site.menu.map((m) => navItem(m, currentPath)).join('')}<li class="mob-lang">${renderLangPicker('lang-mob')}</li><li class="mob-donate"><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a></li></ul></nav>
+      ${renderLangPicker('lang-desk')}
       <a class="btn btn-accent btn-sm donate-btn" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a>
     </div>
     <div class="read-bar" id="read-bar" aria-hidden="true"></div>
@@ -79,7 +81,7 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
           <h2 class="footer-h">Contact</h2>
           <ul class="footer-contact">
             <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span>${esc(f.address)}</span></li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><a href="tel:${esc(f.phone.replace(/[^0-9+]/g, ''))}">${esc(f.phone)}</a></li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><a class="notranslate" href="tel:${esc(f.phone.replace(/[^0-9+]/g, ''))}">${esc(f.phone)}</a></li>
             <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${esc(f.hours)}</span></li>
             ${f.email ? `<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><a href="mailto:${esc(f.email)}">${esc(f.email)}</a></li>` : ''}
           </ul>
@@ -94,7 +96,7 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
       </div>
 
       <div class="footer-bar">
-        <span>© ${new Date().getFullYear()} ${esc(site.name)} · 501(c)(3) Nonprofit · EIN: ${esc(f.ein)}</span>
+        <span>© ${new Date().getFullYear()} ${esc(site.name)} · 501(c)(3) Nonprofit · EIN: <span class="notranslate">${esc(f.ein)}</span></span>
         <div class="footer-bar-links">
           <a href="/accessibility">Accessibility</a>
           <a href="/contact">Contact Us</a>
@@ -110,6 +112,7 @@ let scrollCleanup: (() => void) | null = null;
 let pageCleanup: (() => void) | null = null;
 
 export function wireShell(root: HTMLElement): void {
+  wireLangPicker(root);
   const btn = root.querySelector<HTMLButtonElement>('.menu-btn');
   const nav = root.querySelector<HTMLElement>('.main-nav');
   btn?.addEventListener('click', () => {

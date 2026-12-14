@@ -1728,3 +1728,79 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   margin-left: .25rem;
   flex: none;
 }
+
+/* ============================================================ */
+/* ===== WEBSITE TRANSLATION PICKER & WIDGET GUARDS =========== */
+/* ============================================================ */
+.lang-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.lang-wrap svg {
+  position: absolute;
+  left: .62rem;
+  width: 15px;
+  height: 15px;
+  color: var(--primary);
+  pointer-events: none;
+}
+.lang-select {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 700;
+  color: #0f172a;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23334155' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .55rem center;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: .42rem 1.75rem .42rem 1.95rem;
+  cursor: pointer;
+  min-height: 36px;
+  max-width: 132px;
+  transition: border-color var(--t-ui), background-color var(--t-ui), box-shadow var(--t-ui);
+}
+.lang-select:hover {
+  border-color: var(--primary);
+  background-color: var(--soft);
+}
+.lang-select:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+.mob-lang { display: none; }
+@media (min-width: 1121px) and (max-width: 1340px) {
+  .nav-row { gap: .55rem; }
+  .brand-logo { height: 48px; }
+  .nav-link { padding: .45rem .52rem; font-size: .86rem; }
+  .lang-select { max-width: 116px; font-size: .78rem; padding: .38rem 1.5rem .38rem 1.8rem; }
+}
+@media (max-width: 1120px) {
+  .lang-desk { display: none; }
+  .mob-lang { display: block; padding: .5rem .4rem .2rem; }
+  .mob-lang .lang-wrap,
+  .mob-lang .lang-select {
+    width: 100%;
+    max-width: none;
+    min-height: 44px;
+    font-size: .92rem;
+  }
+}
+
+#google_translate_element {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.goog-te-banner-frame,
+iframe.goog-te-banner-frame,
+.skiptranslate > iframe.skiptranslate,
+#goog-gt-tt,
+.goog-te-balloon-frame { display: none !important; }
+body { top: 0 !important; }
+.goog-text-highlight { background: none !important; box-shadow: none !important; }
