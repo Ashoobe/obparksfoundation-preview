@@ -4,6 +4,7 @@ import type { Site } from './types';
 import { renderAccessibility, renderDocuments, renderHome, renderNews, renderNotFound, renderPage, renderShell, wireNews, wirePage, wireShell } from './public';
 import { appUrl, rewriteHtmlBase, stripBase } from './util';
 import { syncActiveTranslation } from './translate';
+import { invalidateSearchIndex } from './search';
 
 const app = document.getElementById('app')!;
 let site: Site | null = null;
@@ -49,7 +50,7 @@ async function route(): Promise<void> {
       document.body.classList.add('admin-mode', 'notranslate');
       adminMod = adminMod || (await import('./admin'));
       const s = await getSite(true);
-      await adminMod.mountAdmin(app, s, async () => { site = null; });
+      await adminMod.mountAdmin(app, s, async () => { site = null; invalidateSearchIndex(); });
       return;
     }
     document.body.classList.remove('admin-mode', 'notranslate');
@@ -81,7 +82,7 @@ async function route(): Promise<void> {
       }
     }
     app.innerHTML = rewriteHtmlBase(renderShell(s, inner, path));
-    wireShell(app);
+    wireShell(app, s);
     after?.();
     syncActiveTranslation();
     window.scrollTo({ top: 0 });

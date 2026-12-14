@@ -2,6 +2,7 @@ import { api } from './api';
 import type { MenuItem, Page, PageSummary, Site } from './types';
 import { esc, isExternal, isTrustedEmbedScript, menuHref, normalizeEmbedUrl, setTitle, toast } from './util';
 import { renderLangPicker, wireLangPicker } from './translate';
+import { wireSiteSearch } from './search';
 
 const LEAF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22V12m0 0C12 7 7 4 4 4c0 5 3 8 8 8Zm0 0c0-5 5-8 8-8 0 5-3 8-8 8Z"/></svg>';
 const EXT_SR = '<span class="sr-only"> (opens in new tab)</span>';
@@ -43,6 +44,7 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
       </a>
       <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="main-nav">☰ Menu</button>
       <nav id="main-nav" class="main-nav" aria-label="Main"><ul>${site.menu.map((m) => navItem(m, currentPath)).join('')}<li class="mob-lang">${renderLangPicker('lang-mob')}</li><li class="mob-donate"><a class="btn btn-accent btn-sm" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a></li></ul></nav>
+      <button type="button" class="search-btn" id="open-search" aria-label="Search website" title="Search website (Ctrl+K)" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="search-btn-lbl">Search</span></button>
       ${renderLangPicker('lang-desk')}
       <a class="btn btn-accent btn-sm donate-btn" href="${esc(site.donateUrl)}" target="_blank" rel="noopener">Donate Now <span aria-hidden="true">↗</span>${EXT_SR}</a>
     </div>
@@ -98,6 +100,7 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
       <div class="footer-bar">
         <span>© ${new Date().getFullYear()} ${esc(site.name)} · 501(c)(3) Nonprofit · EIN: <span class="notranslate">${esc(f.ein)}</span></span>
         <div class="footer-bar-links">
+          <button type="button" class="footer-search-link" data-open-search>Search</button>
           <a href="/accessibility">Accessibility</a>
           <a href="/contact">Contact Us</a>
           <a class="staff-link" href="/admin">Staff Sign In</a>
@@ -111,8 +114,9 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
 let scrollCleanup: (() => void) | null = null;
 let pageCleanup: (() => void) | null = null;
 
-export function wireShell(root: HTMLElement): void {
+export function wireShell(root: HTMLElement, site?: Site): void {
   wireLangPicker(root);
+  if (site) wireSiteSearch(root, site);
   const btn = root.querySelector<HTMLButtonElement>('.menu-btn');
   const nav = root.querySelector<HTMLElement>('.main-nav');
   btn?.addEventListener('click', () => {
