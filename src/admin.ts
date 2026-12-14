@@ -22,12 +22,35 @@ const BOX_PRESETS: { name: string; fill: string; bg1: string; bg2: string; tc: s
   { name: 'Outline', fill: 'transparent', bg1: '#ffffff', bg2: '#f8fafc', tc: '#0f172a', bc: '#14532d', bw: '2' },
 ];
 
+const PAGE_CATEGORIES: readonly string[] = [
+  'News',
+  'Donation & Giving',
+  'Sponsors & Partners',
+  'Events',
+  'Parks & Projects',
+  'Youth & Awards',
+  'General & About',
+];
+
+function pageCategory(p: Pick<PageSummary, 'slug' | 'title' | 'summary' | 'type' | 'category'>): string {
+  if (p.category && PAGE_CATEGORIES.includes(p.category)) return p.category;
+  const txt = `${p.slug} ${p.title} ${p.summary || ''}`.toLowerCase();
+  if (/sponsor|partner|donor|supporter|corporate/.test(txt)) return 'Sponsors & Partners';
+  if (/donat|give-back|commemorative|memorial|fundrais|raffle|rao|giving|shop/.test(txt)) return 'Donation & Giving';
+  if (/athlete|oak-leaf|legacy|youth|student|award|scholar/.test(txt)) return 'Youth & Awards';
+  if (/winter-lights|concert|5k|pink-5k|brews|garage-sale|event|festival|ribbon|celebrat|night|series/.test(txt)) return 'Events';
+  if (/playground|project|sanctuary|park|court|pickleball|honey|bee|trail|bench|brick|tree/.test(txt)) return 'Parks & Projects';
+  if (p.type === 'article') return 'News';
+  return 'General & About';
+}
+
 type Tab = 'pages' | 'picture' | 'files' | 'site';
 interface State {
   site: Site; pages: PageSummary[]; page: Page | null; tab: Tab; dirty: boolean; root: HTMLElement;
   invalidate: () => Promise<void>; sel: Range | null; btn: HTMLAnchorElement | null; img: HTMLImageElement | null;
   box: HTMLElement | null; chip: HTMLAnchorElement | null; embed: HTMLElement | null;
-  htmlMode: boolean; mobilePreview: boolean; hist: string[]; histIdx: number; user: string;
+  htmlMode: boolean; mobilePreview: boolean; hist: string[]; histIdx: number;
+  pageQuery: string; pageCat: string; pageView: 'menu' | 'category'; pageSort: 'default' | 'az' | 'za'; user: string;
 }
 let S: State;
 let globalsBound = false;
@@ -170,7 +193,7 @@ export async function mountAdmin(app: HTMLElement, site: Site, invalidate: () =>
   }
   document.documentElement.dataset.theme = site.theme;
   const pages = await api.pages(undefined, true);
-  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, box: null, chip: null, embed: null, htmlMode: false, mobilePreview: false, hist: [], histIdx: -1, user: me.user || 'staff' };
+  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, box: null, chip: null, embed: null, htmlMode: false, mobilePreview: false, hist: [], histIdx: -1, pageQuery: '', pageCat: 'All', pageView: 'menu', pageSort: 'default', user: me.user || 'staff' };
   tbar?.remove(); pop?.remove();
   tbar = document.createElement('div'); tbar.className = 'float-bar tbar'; tbar.hidden = true; tbar.id = 'tbar';
   pop = document.createElement('div'); pop.className = 'float-bar pop'; pop.hidden = true; pop.id = 'pop';
@@ -230,22 +253,82 @@ function renderPanel(): void {
 
 function treeBtn(m: MenuItem): string {
   const on = !!S.page && !!m.slug && m.slug === S.page.slug;
-  if (m.slug) return `<button class="tree-btn ${on ? 'on' : ''}" data-act="open" data-slug="${esc(m.slug)}">${esc(m.title)}</button>`;
-  if (m.href) return `<button class="tree-btn" data-act="edit-link" data-id="${esc(m.id)}" title="${esc(m.href)}">${esc(m.title)} <span class="tree-ext">${isExternal(m.href) ? '↗ link' : 'built-in'}</span></button>`;
-  return `<span class="tree-btn" style="cursor:default">${esc(m.title)}</span>`;
+  if (m.slug) return `<button class="tree-btn ${on ? 'on' : ''}" data-act="open" data-slug="${esc(m.slug)}"><span class="tree-title">${esc(m.title)}</span></button>`;
+  if (m.href) return `<button class="tree-btn" data-act="edit-link" data-id="${esc(m.id)}" title="${esc(m.href)}"><span class="tree-title">${esc(m.title)}</span> <span class="tree-ext">${isExternal(m.href) ? '↗ link' : 'built-in'}</span></button>`;
+  return `<span class="tree-btn" style="cursor:default"><span class="tree-title">${esc(m.title)}</span></span>`;
+}
+function sortPages(list: PageSummary[]): PageSummary[] {
+  if (S.pageSort === 'az') return [...list].sort((a, b) => a.title.localeCompare(b.title));
+  if (S.pageSort === 'za') return [...list].sort((a, b) => b.title.localeCompare(a.title));
+  return list;
+}
+function pageRow(p: PageSummary, badge?: string): string {
+  const on = S.page?.slug === p.slug;
+  return `<div class="tree-item"><button class="tree-btn ${on ? 'on' : ''}" data-act="open" data-slug="${esc(p.slug)}" title="${esc(p.title)}"><span class="tree-title">${p.published ? '' : '🚫 '}${esc(p.title)}</span>${badge ? `<span class="tree-cat">${esc(badge)}</span>` : ''}</button></div>`;
+}
+function pagesListHtml(): string {
+  const q = S.pageQuery.trim().toLowerCase();
+  const isFiltered = !!q || S.pageCat !== 'All' || S.pageView === 'category' || S.pageSort !== 'default';
+  if (!isFiltered) {
+    const inMenu = new Set<string>();
+    const walk = (ms: MenuItem[]) => ms.forEach((m) => { if (m.slug) inMenu.add(m.slug); if (m.children) walk(m.children); });
+    walk(S.site.menu);
+    const others = S.pages.filter((p) => p.type === 'page' && !inMenu.has(p.slug));
+    const articles = S.pages.filter((p) => p.type === 'article');
+    return `<div class="adm-group" style="margin-top:0">Website menu</div>
+      ${S.site.menu.map((m) => `<div class="tree-item">${treeBtn(m)}</div>${(m.children || []).length ? `<div class="tree-kids">${m.children!.map((c) => `<div class="tree-item">${treeBtn(c)}</div>`).join('')}</div>` : ''}`).join('')}
+      ${others.length ? `<div class="adm-group">Pages not in the menu</div>${others.map((p) => pageRow(p)).join('')}` : ''}
+      <div class="adm-group" style="display:flex;justify-content:space-between;align-items:center">News articles (${articles.length}) <button class="adm-btn small" data-act="new-article">+ New</button></div>
+      ${articles.map((p) => pageRow(p)).join('')}`;
+  }
+  const matches = S.pages.filter((p) => {
+    const cat = pageCategory(p);
+    if (S.pageCat !== 'All' && cat !== S.pageCat) return false;
+    if (!q) return true;
+    return `${p.title} ${p.slug} ${p.summary || ''} ${cat}`.toLowerCase().includes(q);
+  });
+  const header = `<div class="adm-filter-meta"><span role="status" aria-live="polite">Showing ${matches.length} of ${S.pages.length}</span><button type="button" class="adm-btn small" data-act="preset-filters">Reset</button></div>`;
+  if (!matches.length) return `${header}<p class="hint">No pages matched. Try a different word or click Reset.</p>`;
+  if (S.pageView === 'category' && S.pageCat === 'All') {
+    const groups = PAGE_CATEGORIES.map((cat) => {
+      const list = sortPages(matches.filter((p) => pageCategory(p) === cat));
+      if (!list.length) return '';
+      return `<div class="adm-group">${esc(cat)} (${list.length})</div>${list.map((p) => pageRow(p, p.type === 'article' ? 'News' : 'Page')).join('')}`;
+    }).filter(Boolean).join('');
+    return `${header}${groups}`;
+  }
+  return `${header}${sortPages(matches).map((p) => pageRow(p, S.pageCat === 'All' ? pageCategory(p) : (p.type === 'article' ? 'News' : 'Page'))).join('')}`;
+}
+function updatePagesListOnly(): void {
+  const el = document.getElementById('adm-pages-list');
+  if (el) el.innerHTML = pagesListHtml();
 }
 function pagesPanel(): string {
-  const inMenu = new Set<string>();
-  const walk = (ms: MenuItem[]) => ms.forEach((m) => { if (m.slug) inMenu.add(m.slug); if (m.children) walk(m.children); });
-  walk(S.site.menu);
-  const others = S.pages.filter((p) => p.type === 'page' && !inMenu.has(p.slug));
-  const articles = S.pages.filter((p) => p.type === 'article');
-  const item = (p: PageSummary) => `<div class="tree-item"><button class="tree-btn ${S.page?.slug === p.slug ? 'on' : ''}" data-act="open" data-slug="${esc(p.slug)}">${p.published ? '' : '🚫 '}${esc(p.title)}</button></div>`;
-  return `<div class="adm-group" style="margin-top:0">Website menu</div>
-    ${S.site.menu.map((m) => `<div class="tree-item">${treeBtn(m)}</div>${(m.children || []).length ? `<div class="tree-kids">${m.children!.map((c) => `<div class="tree-item">${treeBtn(c)}</div>`).join('')}</div>` : ''}`).join('')}
-    ${others.length ? `<div class="adm-group">Pages not in the menu</div>${others.map(item).join('')}` : ''}
-    <div class="adm-group" style="display:flex;justify-content:space-between;align-items:center">News articles (${articles.length}) <button class="adm-btn small" data-act="new-article">+ New</button></div>
-    ${articles.map(item).join('')}`;
+  const counts = new Map<string, number>();
+  PAGE_CATEGORIES.forEach((c) => counts.set(c, 0));
+  S.pages.forEach((p) => { const c = pageCategory(p); counts.set(c, (counts.get(c) || 0) + 1); });
+  return `<div class="adm-search-box">
+      <div class="adm-search-in">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="adm-page-search" type="search" value="${esc(S.pageQuery)}" placeholder="Search ${S.pages.length} pages…" aria-label="Search pages and news">
+      </div>
+      <div class="adm-filter-row">
+        <div class="adm-mini-toggle" role="group" aria-label="Organize pages">
+          <button type="button" class="adm-btn ${S.pageView === 'menu' ? 'on' : ''}" data-act="pview" data-v="menu">Menu</button>
+          <button type="button" class="adm-btn ${S.pageView === 'category' ? 'on' : ''}" data-act="pview" data-v="category">By Category</button>
+        </div>
+        <select id="adm-page-sort" aria-label="Sort pages">
+          <option value="default" ${S.pageSort === 'default' ? 'selected' : ''}>Sort: Default</option>
+          <option value="az" ${S.pageSort === 'az' ? 'selected' : ''}>Name A → Z</option>
+          <option value="za" ${S.pageSort === 'za' ? 'selected' : ''}>Name Z → A</option>
+        </select>
+      </div>
+      <div class="adm-cat-bar" role="group" aria-label="Filter pages by category">
+        <button type="button" class="adm-cat-pill ${S.pageCat === 'All' ? 'on' : ''}" data-act="pcat" data-cat="All" aria-pressed="${S.pageCat === 'All' ? 'true' : 'false'}">All (${S.pages.length})</button>
+        ${PAGE_CATEGORIES.map((c) => `<button type="button" class="adm-cat-pill ${S.pageCat === c ? 'on' : ''}" data-act="pcat" data-cat="${esc(c)}" aria-pressed="${S.pageCat === c ? 'true' : 'false'}">${esc(c)} (${counts.get(c) || 0})</button>`).join('')}
+      </div>
+    </div>
+    <div id="adm-pages-list">${pagesListHtml()}</div>`;
 }
 function picturePanel(): string {
   const p = S.page;
@@ -598,6 +681,7 @@ async function newPage(kind: 'page' | 'article'): Promise<void> {
     title: kind === 'page' ? 'Create a new page' : 'Create a news article',
     fields: [
       { key: 'title', label: 'Title', type: 'text', placeholder: kind === 'page' ? 'e.g., Fall Harvest Festival 2027' : 'e.g., Summer Concert Series Recap' },
+      { key: 'cat', label: 'Category', type: 'select' as const, value: kind === 'article' ? 'News' : 'General & About', options: PAGE_CATEGORIES.map((c) => [c, c] as [string, string]) },
       ...(kind === 'page' ? [
         { key: 'loc', label: 'Where should it appear in the menu?', type: 'select' as const, value: 'top', options: locationOptions() },
         { key: 'tpl', label: 'Starter layout template', type: 'select' as const, value: 'blank', options: [['blank', 'Blank page'], ['event', 'Event + Donate card'], ['two-col', 'Two side-by-side boxes'], ['banner', 'Highlight banner + details']] as [string, string][] },
@@ -613,7 +697,7 @@ async function newPage(kind: 'page' | 'article'): Promise<void> {
   let n = 2; const base = slug;
   while (taken(slug)) slug = `${base}-${n++}`;
   const html = kind === 'page' ? pageTemplateHtml(r.values.tpl || 'blank') : '<p>Start typing here…</p>';
-  const page: Page = { slug, type: kind, title, html, layout: 'none', image: null, published: true, order: kind === 'article' ? -1 : undefined, summary: '' };
+  const page: Page = { slug, type: kind, title, category: r.values.cat || pageCategory({ slug, title, type: kind }), html, layout: 'none', image: null, published: true, order: kind === 'article' ? -1 : undefined, summary: '' };
   try {
     await api.savePage(page);
     if (kind === 'page') { applyLocation(slug, title, r.values.loc); await api.saveSite(S.site); }
@@ -636,6 +720,7 @@ async function pageSettings(): Promise<void> {
   const loc = !found ? 'none' : found.parent ? `sub:${found.parent.id}` : 'top';
   const fields: Field[] = [
     { key: 'vis', label: 'Visibility', type: 'select', value: p.published ? 'yes' : 'no', options: [['yes', 'Visible to the public'], ['no', 'Hidden (draft)']] },
+    { key: 'cat', label: 'Category', type: 'select', value: pageCategory(p), options: PAGE_CATEGORIES.map((c) => [c, c] as [string, string]) },
     ...(p.type === 'page' ? [{ key: 'loc', label: 'Menu location', type: 'select' as const, value: loc, options: locationOptions() },
       { key: 'mt', label: 'Menu text', type: 'text' as const, value: found?.item.title || p.title }] : [{ key: 'sum', label: 'Short summary (shown on the News list)', type: 'textarea' as const, value: p.summary || '' }]),
   ];
@@ -653,6 +738,9 @@ async function pageSettings(): Promise<void> {
     return;
   }
   p.published = r.values.vis === 'yes';
+  p.category = r.values.cat || pageCategory(p);
+  const sumEntry = S.pages.find((x) => x.slug === p.slug);
+  if (sumEntry) { sumEntry.published = p.published; sumEntry.category = p.category; }
   if (p.type === 'page') {
     if (r.values.loc !== loc) applyLocation(p.slug, r.values.mt || p.title, r.values.loc);
     const again = findMenuItem(S.site.menu, (m) => m.slug === p.slug);
@@ -1545,6 +1633,11 @@ function bindGlobals(): void {
   document.addEventListener('input', (e) => {
     const t = e.target as HTMLElement;
     if (!document.body.classList.contains('admin-mode')) return;
+    if (t.id === 'adm-page-search') {
+      S.pageQuery = (t as HTMLInputElement).value;
+      updatePagesListOnly();
+      return;
+    }
     if (t.id === 'a-editor' || t.id === 'a-title' || t.id === 'a-html' || editorEl()?.contains(t)) {
       if (!S.dirty) { S.dirty = true; renderTop(); }
       if (t.closest('.cms-box')) fitEditorHeight();
@@ -1562,6 +1655,11 @@ function bindGlobals(): void {
   });
   document.addEventListener('change', (e) => {
     const t = e.target as HTMLSelectElement;
+    if (t?.id === 'adm-page-sort') {
+      S.pageSort = t.value as State['pageSort'];
+      updatePagesListOnly();
+      return;
+    }
     if (t?.dataset?.fr && S.page) {
       if (t.dataset.fr === 'fit') S.page.fit = t.value as 'cover' | 'contain'; else S.page.focus = t.value;
       S.dirty = true; renderTop(); toast('Picture framing changed — click Publish to save.');
@@ -1673,6 +1771,9 @@ async function act(el: HTMLElement): Promise<void> {
   const a = el.dataset.act!;
   switch (a) {
     case 'tab': S.tab = el.dataset.tab as Tab; renderPanel(); break;
+    case 'pview': S.pageView = (el.dataset.v as 'menu' | 'category') || 'menu'; renderPanel(); break;
+    case 'pcat': S.pageCat = el.dataset.cat || 'All'; renderPanel(); break;
+    case 'preset-filters': S.pageQuery = ''; S.pageCat = 'All'; S.pageView = 'menu'; S.pageSort = 'default'; renderPanel(); break;
     case 'open': await openPage(el.dataset.slug!); break;
     case 'new': await newPage('page'); break;
     case 'new-article': await newPage('article'); break;

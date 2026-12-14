@@ -44,6 +44,7 @@ export interface Page {
   /** which part of the picture stays visible when it is cropped, e.g. "50% 20%" keeps the upper part (faces) */
   focus?: string;
   summary?: string;
+  category?: string;
   order?: number;
   published: boolean;
   special?: 'contact' | 'raw';
