@@ -1219,7 +1219,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* ============================================================ */
 .doc-editor, .prose { position: relative; }
 .doc-editor::after, .prose::after { content: ''; display: table; clear: both; }
-.cms-html-block { margin: 1rem 0; max-width: 100%; overflow-x: auto; }
+.cms-html-block { margin: 1rem 0; max-width: 100%; overflow: visible; }
 .embed-frame { margin: 1rem 0; max-width: 100%; }
 
 .cms-box {
@@ -1374,11 +1374,25 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 
 .doc-editor .file-chip:hover,
-.doc-editor .embed-frame:hover { outline: 2px dashed #2563eb; outline-offset: 3px; }
+.doc-editor .embed-frame:hover,
+.doc-editor .cms-html-block:hover { outline: 2px dashed #2563eb; outline-offset: 3px; }
 .doc-editor .file-chip.sel,
-.doc-editor .embed-frame.sel { outline: 2px solid #2563eb; outline-offset: 3px; }
-.doc-editor .embed-frame { position: relative; cursor: pointer; }
-.doc-editor .embed-frame iframe { pointer-events: none; }
+.doc-editor .embed-frame.sel,
+.doc-editor .cms-html-block.sel { outline: 2px solid #2563eb; outline-offset: 3px; }
+.doc-editor .embed-frame,
+.doc-editor .cms-html-block { position: relative; cursor: pointer; }
+.doc-editor .embed-frame iframe,
+.doc-editor .cms-html-block iframe { pointer-events: none; }
+.cms-script-note {
+  padding: .65rem .9rem;
+  border-radius: 12px;
+  background: var(--soft);
+  border: 1px dashed var(--primary);
+  color: var(--primary-dark);
+  font-size: .82rem;
+  font-weight: 700;
+  margin-bottom: .5rem;
+}
 
 .sheet-bar {
   display: flex;

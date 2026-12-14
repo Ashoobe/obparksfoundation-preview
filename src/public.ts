@@ -1,6 +1,6 @@
 import { api } from './api';
 import type { MenuItem, Page, PageSummary, Site } from './types';
-import { esc, isExternal, menuHref, setTitle, toast } from './util';
+import { esc, isExternal, isTrustedEmbedScript, menuHref, normalizeEmbedUrl, setTitle, toast } from './util';
 
 const LEAF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22V12m0 0C12 7 7 4 4 4c0 5 3 8 8 8Zm0 0c0-5 5-8 8-8 0 5-3 8-8 8Z"/></svg>';
 const EXT_SR = '<span class="sr-only"> (opens in new tab)</span>';
@@ -492,9 +492,26 @@ function fitFreeBoxes(root: HTMLElement): void {
   });
 }
 
+function activateEmbedScripts(root: HTMLElement): void {
+  root.querySelectorAll<HTMLScriptElement>('.prose script[src], .cp script[src]').forEach((old) => {
+    const src = normalizeEmbedUrl(old.getAttribute('src') || '');
+    if (!isTrustedEmbedScript(src)) { old.remove(); return; }
+    const live = document.createElement('script');
+    live.src = src;
+    live.async = true;
+    if (old.defer) live.defer = true;
+    if (old.type) live.type = old.type;
+    old.replaceWith(live);
+  });
+  try {
+    if (root.querySelector('.issuuembed')) (window as any).issuuEmbed?.init?.();
+  } catch { /* ignore external widget errors */ }
+}
+
 export function wirePage(root: HTMLElement): void {
   pageCleanup?.();
   pageCleanup = null;
+  activateEmbedScripts(root);
   fitFreeBoxes(root);
   if (root.querySelector('.cms-box[data-pos="free"]')) {
     const onResize = () => fitFreeBoxes(root);

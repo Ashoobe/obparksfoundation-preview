@@ -1,6 +1,6 @@
 import { api } from './api';
 import type { Layout, MenuItem, Page, PageSummary, Site } from './types';
-import { appUrl, BASE, esc, findMenuItem, formatBytes, isExternal, menuHref, removeMenuItem, rewriteHtmlBase, slugify, toast, uid } from './util';
+import { appUrl, BASE, esc, findMenuItem, formatBytes, isExternal, isTrustedEmbedScript, menuHref, normalizeEmbedUrl, removeMenuItem, rewriteHtmlBase, slugify, toast, uid } from './util';
 
 const RESERVED = new Set(['news', 'admin', 'documents', 'api', 'sites', 'themes', 'uploads', 'auth']);
 const FONTS: [string, string][] = [
@@ -76,10 +76,22 @@ function wcagBadgeHtml(fg: string, bg: string): string {
   const pass = ratio >= 4.5;
   return `<span class="wcag-badge ${pass ? 'ok' : 'warn'}" title="WCAG 2.1 Level AA requires at least 4.5:1 contrast">${pass ? '✓ AA' : '⚠ Low'} ${ratio.toFixed(1)}:1</span>`;
 }
-function sanitizeHtml(raw: string, fallbackIframeTitle = 'Embedded content'): string {
+function sanitizeHtml(raw: string, fallbackIframeTitle = 'Embedded content', defaultHeight = '650px'): string {
   const tpl = document.createElement('template');
   tpl.innerHTML = raw;
-  tpl.content.querySelectorAll('script, object, embed, link').forEach((n) => n.remove());
+  tpl.content.querySelectorAll('object, embed, link').forEach((n) => n.remove());
+  tpl.content.querySelectorAll<HTMLScriptElement>('script').forEach((sc) => {
+    const srcAttr = sc.getAttribute('src');
+    if (srcAttr && isTrustedEmbedScript(srcAttr)) {
+      sc.setAttribute('src', normalizeEmbedUrl(srcAttr));
+      sc.textContent = '';
+      for (const attr of Array.from(sc.attributes)) {
+        if (attr.name.toLowerCase().startsWith('on')) sc.removeAttribute(attr.name);
+      }
+    } else {
+      sc.remove();
+    }
+  });
   tpl.content.querySelectorAll<HTMLElement>('*').forEach((el) => {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
@@ -88,9 +100,23 @@ function sanitizeHtml(raw: string, fallbackIframeTitle = 'Embedded content'): st
       else if ((name === 'href' || name === 'src') && /^javascript:/i.test(val)) el.removeAttribute(attr.name);
     }
     if (el.tagName === 'IFRAME') {
+      const src = el.getAttribute('src');
+      if (src?.trim().startsWith('//')) el.setAttribute('src', normalizeEmbedUrl(src));
       if (!el.getAttribute('title')?.trim()) el.setAttribute('title', fallbackIframeTitle);
       if (!el.getAttribute('loading')) el.setAttribute('loading', 'lazy');
       el.style.maxWidth = '100%';
+      const par = el.parentElement;
+      const inRatioBox = !!(par && (par.style.paddingTop || par.style.paddingBottom || par.style.aspectRatio || (par.style.height && par.style.height !== 'auto' && par.style.height !== '0px' && par.style.height !== '0')));
+      if (!inRatioBox) {
+        if (!el.getAttribute('width') && !el.style.width) el.style.width = '100%';
+        const hAttr = (el.getAttribute('height') || '').trim();
+        const hStyle = (el.style.height || '').trim();
+        const needsHeight = (!hAttr || hAttr === '100%') && (!hStyle || hStyle === '100%') && !el.style.aspectRatio;
+        if (needsHeight) {
+          if (defaultHeight === '16/9') el.style.aspectRatio = '16 / 9';
+          else el.style.height = defaultHeight;
+        }
+      }
     }
   });
   return tpl.innerHTML;
@@ -345,7 +371,7 @@ function renderSheet(): void {
   fitEditorHeight();
 }
 function lockInlineBlocks(): void {
-  editorEl()?.querySelectorAll('a.cms-btn, .file-chip, .embed-frame').forEach((n) => {
+  editorEl()?.querySelectorAll('a.cms-btn, .file-chip, .embed-frame, .cms-html-block').forEach((n) => {
     n.setAttribute('contenteditable', 'false');
     if (n.matches('a.cms-btn, .file-chip')) n.setAttribute('draggable', 'true');
   });
@@ -355,7 +381,7 @@ function cleanEditorHtml(): string {
   const ed = editorEl();
   if (!ed) return '';
   const clone = ed.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('.cms-box-bar, .cms-box-resizer, .drag-readout').forEach((n) => n.remove());
+  clone.querySelectorAll('.cms-box-bar, .cms-box-resizer, .drag-readout, .cms-script-note').forEach((n) => n.remove());
   clone.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
   clone.querySelectorAll('[draggable]').forEach((n) => n.removeAttribute('draggable'));
   clone.querySelectorAll('.sel, .dragging, .resizing, .drop-over').forEach((n) => {
@@ -608,38 +634,86 @@ async function addFileLink(i?: number): Promise<void> {
   const f = S.site.files[idx];
   insertHtml(`<p><a <!--ID--> class="file-chip" href="${esc(f.url)}" download>📄 ${esc(f.name)} · Download ↓</a></p><p><br></p>`);
 }
+function insertBlockElement(el: HTMLElement): HTMLElement | null {
+  const ed = editorEl();
+  if (!ed) return null;
+  let container: HTMLElement = ed;
+  if (S.sel && ed.contains(S.sel.commonAncestorContainer)) {
+    const startEl = S.sel.commonAncestorContainer instanceof Element ? S.sel.commonAncestorContainer : S.sel.commonAncestorContainer.parentElement;
+    const inBox = startEl?.closest<HTMLElement>('.cms-box-body');
+    if (inBox && ed.contains(inBox)) container = inBox;
+  }
+  let anchor: Element | null = null;
+  if (S.sel && container.contains(S.sel.commonAncestorContainer)) {
+    let n: Node | null = S.sel.commonAncestorContainer;
+    while (n && n.parentNode !== container) n = n.parentNode;
+    if (n instanceof Element && n.parentNode === container) anchor = n;
+  }
+  const spacer = document.createElement('p');
+  spacer.innerHTML = '<br>';
+  if (anchor && anchor.nextSibling) {
+    container.insertBefore(el, anchor.nextSibling);
+    container.insertBefore(spacer, el.nextSibling);
+  } else {
+    container.append(el, spacer);
+  }
+  lockInlineBlocks();
+  enhanceBoxes();
+  fitEditorHeight();
+  S.dirty = true;
+  renderTop();
+  return el;
+}
+
 async function addVideo(): Promise<void> {
   const r = await modal({
-    title: 'Embed HTML, video, or external form',
-    note: 'Paste a YouTube/form URL (https://...) OR paste full HTML / an &lt;iframe&gt; snippet.',
+    title: 'Embed HTML, flipbook, video, or external form',
+    note: 'Paste a YouTube/form URL (https://...) OR paste full HTML, flipbook embed code, or an &lt;iframe&gt; snippet.',
     fields: [
-      { key: 'u', label: 'Link URL or HTML / iframe code', type: 'textarea', placeholder: 'https://www.youtube.com/watch?v=... OR <iframe src="..." width="100%" height="600"></iframe>' },
+      { key: 'u', label: 'Link URL or HTML / iframe / flipbook code', type: 'textarea', placeholder: 'https://... OR <iframe ...></iframe> OR flipbook embed script' },
       { key: 'title', label: 'Accessible title (for screen readers)', type: 'text', value: 'Embedded content' },
-      { key: 'h', label: 'Height (for links)', type: 'select', value: '650px', options: [['16/9', 'Video 16:9'], ['450px', 'Compact (450px)'], ['650px', 'Standard (650px)'], ['850px', 'Tall (850px)']] },
+      { key: 'h', label: 'Default height (when not preset)', type: 'select', value: '650px', options: [['16/9', 'Video 16:9'], ['450px', 'Compact (450px)'], ['650px', 'Standard (650px)'], ['850px', 'Tall (850px)']] },
     ],
     ok: 'Insert',
   });
   if (!r || !r.values.u.trim()) return;
   const raw = r.values.u.trim();
   const title = r.values.title.trim() || 'Embedded content';
+  const defH = r.values.h || '650px';
   if (raw.includes('<')) {
-    const clean = sanitizeHtml(raw, title);
-    if (!clean.trim()) { toast('Nothing valid to insert.', 'err'); return; }
-    const hasSingleIframe = /^<iframe[\s>]/i.test(clean.trim()) && (clean.match(/<iframe[\s>]/gi) || []).length === 1;
-    const html = hasSingleIframe
-      ? `<div <!--ID--> class="embed-frame">${clean}</div><p><br></p>`
-      : `<div <!--ID--> class="cms-html-block">${clean}</div><p><br></p>`;
-    const el = insertHtml(html);
-    if (el?.classList.contains('embed-frame')) openEmbedPop(el);
+    const probe = document.createElement('template');
+    probe.innerHTML = raw;
+    const blockedHosts: string[] = [];
+    probe.content.querySelectorAll<HTMLScriptElement>('script[src]').forEach((sc) => {
+      const s = sc.getAttribute('src') || '';
+      if (!isTrustedEmbedScript(s)) blockedHosts.push(s);
+    });
+    const hasHttpIframe = Array.from(probe.content.querySelectorAll<HTMLIFrameElement>('iframe[src]')).some((f) => /^http:\/\//i.test(f.getAttribute('src') || ''));
+
+    const clean = sanitizeHtml(raw, title, defH);
+    if (!clean.trim()) { toast('Nothing valid to insert (check your HTML snippet).', 'err'); return; }
+    const tmp = document.createElement('template');
+    tmp.innerHTML = clean;
+    const hasSingleIframe = tmp.content.children.length === 1 && tmp.content.firstElementChild?.tagName === 'IFRAME';
+    const wrap = document.createElement('div');
+    wrap.className = hasSingleIframe ? 'embed-frame' : 'cms-html-block';
+    wrap.innerHTML = clean;
+    insertBlockElement(wrap);
+    if (blockedHosts.length) toast(`Untrusted external script removed (${blockedHosts[0]}) — paste an iframe embed if available.`, 'err');
+    else if (hasHttpIframe) toast('Warning: http:// embeds may be blocked on HTTPS pages; use https:// if available.', 'err');
+    openEmbedPop(wrap);
     return;
   }
-  let url = raw;
-  const yt = url.match(/(?:youtu\.be\/|v=)([\w-]{11})/);
+  let url = normalizeEmbedUrl(raw);
+  const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|shorts\/))([\w-]{11})/);
   if (yt) url = `https://www.youtube.com/embed/${yt[1]}`;
-  if (!isExternal(url)) { toast('Please paste a full https:// link or HTML code.', 'err'); return; }
-  const hVal = r.values.h === '16/9' || yt ? 'aspect-ratio:16/9' : `height:${r.values.h || '650px'}`;
-  const el = insertHtml(`<div <!--ID--> class="embed-frame"><iframe src="${esc(url)}" title="${esc(title)}" loading="lazy" allowfullscreen style="width:100%;${hVal};border:0;border-radius:16px"></iframe></div><p><br></p>`);
-  if (el) openEmbedPop(el);
+  if (!isExternal(url)) { toast('Please paste a full https:// link or HTML embed code.', 'err'); return; }
+  const hVal = defH === '16/9' || yt ? 'aspect-ratio:16/9' : `height:${defH}`;
+  const wrap = document.createElement('div');
+  wrap.className = 'embed-frame';
+  wrap.innerHTML = `<iframe src="${esc(url)}" title="${esc(title)}" loading="lazy" allowfullscreen style="width:100%;${hVal};border:0;border-radius:16px"></iframe>`;
+  insertBlockElement(wrap);
+  openEmbedPop(wrap);
 }
 
 /* ---------- flexible boxes ---------- */
@@ -713,6 +787,16 @@ function enhanceBoxes(): void {
       box.appendChild(resizer);
     }
     applyBoxStyle(box);
+  });
+  ed.querySelectorAll<HTMLElement>('.cms-html-block').forEach((blk) => {
+    blk.setAttribute('contenteditable', 'false');
+    if (blk.querySelector('script[src]') && !blk.querySelector(':scope > .cms-script-note')) {
+      const note = document.createElement('div');
+      note.className = 'cms-script-note';
+      note.setAttribute('contenteditable', 'false');
+      note.textContent = '📖 Interactive embed script ready — click Preview ↗ or Publish to view live';
+      blk.prepend(note);
+    }
   });
 }
 
@@ -896,7 +980,7 @@ function moveBlock(el: HTMLElement, dir: -1 | 1): void {
 }
 
 function alignBlock(el: HTMLElement, align: 'left' | 'center' | 'right'): void {
-  if (el.classList.contains('embed-frame')) {
+  if (el.classList.contains('embed-frame') || el.classList.contains('cms-html-block')) {
     el.style.marginLeft = align === 'center' || align === 'right' ? 'auto' : '0';
     el.style.marginRight = align === 'center' || align === 'left' ? 'auto' : '0';
   } else {
@@ -1089,12 +1173,14 @@ function openEmbedPop(em: HTMLElement): void {
   closePop(); tbar.hidden = true;
   S.embed = em; em.classList.add('sel');
   const ifr = em.querySelector<HTMLIFrameElement>('iframe');
+  const par = ifr?.parentElement;
+  const isRatioWrap = !!(par && par !== em && (par.style.paddingTop || par.style.paddingBottom || par.style.aspectRatio));
   const curW = em.style.width || '100%';
-  const curH = ifr?.style.aspectRatio ? '16/9' : (ifr?.style.height || '650px');
+  const curH = isRatioWrap ? 'auto' : ifr?.style.aspectRatio ? '16/9' : (ifr?.style.height || '650px');
   pop.innerHTML = `<div class="pop-head">Edit embed box <button class="tb" data-p="close" aria-label="Close">✕</button></div>
     <div class="row">
       <label>Width<select data-em="w"><option value="50%">50%</option><option value="75%">75%</option><option value="100%">100%</option></select></label>
-      <label>Height<select data-em="h"><option value="16/9">Video 16:9</option><option value="450px">450px</option><option value="650px">650px</option><option value="850px">850px</option></select></label>
+      <label>Height<select data-em="h">${isRatioWrap ? '<option value="auto">Auto (responsive)</option>' : ''}<option value="16/9">Video 16:9</option><option value="450px">450px</option><option value="650px">650px</option><option value="850px">850px</option></select></label>
     </div>
     ${ifr ? `<label>Embed title (screen readers)<input type="text" data-em="title" value="${esc(ifr.getAttribute('title') || 'Embedded content')}"></label>` : ''}
     <div class="move-row">
@@ -1108,7 +1194,7 @@ function openEmbedPop(em: HTMLElement): void {
   const wSel = pop.querySelector<HTMLSelectElement>('[data-em="w"]');
   const hSel = pop.querySelector<HTMLSelectElement>('[data-em="h"]');
   if (wSel) wSel.value = ['50%', '75%', '100%'].includes(curW) ? curW : '100%';
-  if (hSel) hSel.value = ['16/9', '450px', '650px', '850px'].includes(curH) ? curH : '650px';
+  if (hSel) hSel.value = ['auto', '16/9', '450px', '650px', '850px'].includes(curH) ? curH : '650px';
   placePop(em);
 }
 function updateEmbed(): void {
@@ -1118,8 +1204,17 @@ function updateEmbed(): void {
   const ifr = em.querySelector<HTMLIFrameElement>('iframe');
   if (ifr) {
     const h = g('h') || '650px';
-    if (h === '16/9') { ifr.style.height = ''; ifr.style.aspectRatio = '16 / 9'; }
-    else { ifr.style.aspectRatio = ''; ifr.style.height = h; }
+    if (h !== 'auto') {
+      const par = ifr.parentElement;
+      if (par && par !== em && (par.style.paddingTop || par.style.paddingBottom || par.style.height === '0px')) {
+        par.style.paddingTop = '';
+        par.style.paddingBottom = '';
+        par.style.height = 'auto';
+        ifr.style.position = 'static';
+      }
+      if (h === '16/9') { ifr.style.height = ''; ifr.style.aspectRatio = '16 / 9'; }
+      else { ifr.style.aspectRatio = ''; ifr.style.height = h; }
+    }
     const t = g('title');
     if (t !== undefined) ifr.setAttribute('title', t.trim() || 'Embedded content');
   }
@@ -1185,7 +1280,7 @@ function bindGlobals(): void {
   document.addEventListener('mousedown', (e) => {
     const t = e.target as HTMLElement;
     if (tbar && !tbar.hidden && !tbar.contains(t) && !editorEl()?.contains(t)) tbar.hidden = true;
-    if (pop && !pop.hidden && !pop.contains(t) && !t.closest('a.cms-btn, .file-chip, .embed-frame, .cms-box-bar') && !(t instanceof HTMLImageElement)) closePop();
+    if (pop && !pop.hidden && !pop.contains(t) && !t.closest('a.cms-btn, .file-chip, .embed-frame, .cms-html-block, .cms-box-bar') && !(t instanceof HTMLImageElement)) closePop();
   });
 
   // Live drag & corner resize for .cms-box
@@ -1441,7 +1536,7 @@ function bindGlobals(): void {
       if (t instanceof HTMLImageElement) { e.preventDefault(); openImagePop(t); return; }
       const fc = t.closest<HTMLAnchorElement>('.file-chip');
       if (fc) { e.preventDefault(); openFilePop(fc); return; }
-      const em = t.closest<HTMLElement>('.embed-frame');
+      const em = t.closest<HTMLElement>('.embed-frame, .cms-html-block');
       if (em) { e.preventDefault(); openEmbedPop(em); return; }
     }
     const el = t.closest<HTMLElement>('[data-act]');

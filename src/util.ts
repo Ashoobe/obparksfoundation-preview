@@ -13,6 +13,32 @@ export function menuHref(item: MenuItem): string | null {
 }
 export const isExternal = (u: string) => /^https?:\/\//i.test(u);
 
+const TRUSTED_EMBED_HOSTS = [
+  'flippingbook.com', 'issuu.com', 'fliphtml5.com', 'anyflip.com', 'flipsnack.com',
+  'heyzine.com', 'publuu.com', 'simplebooklet.com', 'calameo.com', 'paperturn-view.com',
+  'paperturn.com', 'yumpu.com', 'joomag.com', 'publitas.com', 'flowpaper.com',
+  '3dissue.net', 'designrr.page', 'flipbuilder.com', 'dearflip.com', 'obparks.org',
+  'obparksfoundation.org', 'lglforms.com', 'activecommunities.com', 'jotfor.ms',
+  'jotform.io', 'jotform.com', 'typeform.com', 'canva.com', 'padlet.com', 'padlet.org',
+  'vimeo.com', 'youtube.com',
+];
+
+export function normalizeEmbedUrl(raw: string): string {
+  const s = raw.trim();
+  return s.startsWith('//') ? `https:${s}` : s;
+}
+
+export function isTrustedEmbedScript(src: string): boolean {
+  try {
+    const u = new URL(normalizeEmbedUrl(src));
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    return TRUSTED_EMBED_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
 export function slugify(s: string): string {
   return s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'page';
 }
