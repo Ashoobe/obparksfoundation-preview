@@ -1132,17 +1132,20 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .footer-glow { animation: orbFloat 17s ease-in-out infinite alternate; }
 
 .btn:active { transform: translateY(0) scale(.98); }
-.btn-accent, .btn-primary { position: relative; overflow: hidden; }
-.btn-accent::after, .btn-primary::after {
+.btn, .cp a.cp-btn, .prose a.cms-btn, .adm-btn.primary { position: relative; overflow: hidden; }
+.btn::after, .cp a.cp-btn::after, .prose a.cms-btn::after, .adm-btn.primary::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, .28) 50%, transparent 75%);
+  background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, .34) 50%, transparent 78%);
   transform: translateX(-120%);
   transition: transform .95s var(--ease-hover);
   pointer-events: none;
 }
-.btn-accent:hover::after, .btn-primary:hover::after { transform: translateX(120%); }
+.btn-ghost::after, .cp .cp-cta a.cp-btn::after {
+  background: linear-gradient(110deg, transparent 22%, color-mix(in srgb, var(--primary) 16%, transparent) 50%, transparent 78%);
+}
+.btn:hover::after, .cp a.cp-btn:hover::after, .prose a.cms-btn:hover::after, .adm-btn.primary:hover::after { transform: translateX(120%); }
 
 .more, .proj-link { display: inline-block; transition: transform .18s ease, color .15s; }
 .more:hover, .proj-link:hover { transform: translateX(3px); }
@@ -1156,6 +1159,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (prefers-reduced-motion: reduce) {
   .reveal-init { opacity: 1 !important; transform: none !important; }
   .nav-progress, .read-bar { transition: none !important; }
+  .btn::after, .cp a.cp-btn::after, .prose a.cms-btn::after, .adm-btn.primary::after { display: none; }
 }
 
 /* ===== WCAG 2.1 AA Focus, Error & 320px Reflow Guards ===== */
