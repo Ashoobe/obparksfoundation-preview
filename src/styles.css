@@ -2,25 +2,25 @@
 :root, [data-theme='parkland'] {
   --primary: #14532d; --primary-dark: #052e16; --primary-mid: #15803d;
   --primary-grad: linear-gradient(135deg, #064e3b 0%, #14532d 45%, #15803d 100%);
-  --accent: #d97706; --accent-2: #fbbf24;
-  --accent-grad: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%);
+  --accent: #f59e0b; --accent-2: #fbbf24;
+  --accent-grad: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
   --accent-ink: #0f172a;
   --bg: #faf9f5; --bg-alt: #f1f5f9; --soft: #f0fdf4;
 }
 [data-theme='heritage'] {
   --primary: #0f2942; --primary-dark: #091b2c; --primary-mid: #2e7d5b;
   --primary-grad: linear-gradient(135deg, #091b2c 0%, #0f2942 50%, #2e7d5b 100%);
-  --accent: #14532d; --accent-2: #1e6b4b;
-  --accent-grad: linear-gradient(135deg, #14532d 0%, #1e6b4b 100%);
-  --accent-ink: #ffffff;
+  --accent: #f59e0b; --accent-2: #fbbf24;
+  --accent-grad: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  --accent-ink: #0f172a;
   --bg: #f8fafc; --bg-alt: #e2e8f0; --soft: #eff6ff;
 }
 [data-theme='meadow'] {
   --primary: #115e59; --primary-dark: #0d4440; --primary-mid: #0f766e;
   --primary-grad: linear-gradient(135deg, #0d4440 0%, #0f766e 55%, #14b8a6 100%);
-  --accent: #9a3412; --accent-2: #c2410c;
-  --accent-grad: linear-gradient(135deg, #9a3412 0%, #c2410c 100%);
-  --accent-ink: #ffffff;
+  --accent: #f59e0b; --accent-2: #fbbf24;
+  --accent-grad: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  --accent-ink: #0f172a;
   --bg: #ffffff; --bg-alt: #f0fdfa; --soft: #f0fdfa;
 }
 :root {
@@ -59,7 +59,7 @@ main:focus { outline: none; }
 .btn:hover { transform: translateY(-2px); }
 .btn-sm { padding: .5rem 1.05rem; font-size: .85rem; }
 .btn-lg { padding: .9rem 1.8rem; font-size: 1rem; }
-.btn-accent { background: var(--accent-grad); color: var(--accent-ink); box-shadow: 0 10px 20px -6px color-mix(in srgb, var(--accent) 60%, transparent); }
+.btn-accent { background-color: var(--accent-2); background-image: var(--accent-grad); color: var(--accent-ink); box-shadow: 0 10px 20px -6px color-mix(in srgb, var(--accent) 55%, transparent); }
 .btn-primary { background: var(--primary-grad); color: #fff; box-shadow: 0 10px 20px -6px color-mix(in srgb, var(--primary) 55%, transparent); }
 .btn-glass { background: rgba(255, 255, 255, .16); color: #fff; border: 1px solid rgba(255, 255, 255, .35); backdrop-filter: blur(8px); }
 .btn-ghost { background: #fff; color: var(--primary); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }

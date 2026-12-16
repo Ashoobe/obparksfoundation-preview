@@ -9,9 +9,9 @@ const FONTS: [string, string][] = [
 ];
 const COLORS = ['#0f172a', '#14532d', '#0f2942', '#b45309', '#c2410c', '#b91c1c', '#6d28d9'];
 const THEMES: [Site['theme'], string, string][] = [
-  ['parkland', 'Parkland Emerald & Gold', 'linear-gradient(135deg,#14532d,#d97706)'],
+  ['parkland', 'Parkland Emerald & Gold', 'linear-gradient(135deg,#14532d,#fbbf24)'],
   ['heritage', 'Heritage Navy & Sage', 'linear-gradient(135deg,#0f2942,#2e7d5b)'],
-  ['meadow', 'Modern Meadow Teal', 'linear-gradient(135deg,#115e59,#ea580c)'],
+  ['meadow', 'Modern Meadow Teal', 'linear-gradient(135deg,#115e59,#fbbf24)'],
 ];
 const BOX_PRESETS: { name: string; fill: string; bg1: string; bg2: string; tc: string; bc: string; bw: string }[] = [
   { name: 'White', fill: 'solid', bg1: '#ffffff', bg2: '#f8fafc', tc: '#0f172a', bc: '#cbd5e1', bw: '1' },
@@ -810,10 +810,10 @@ const btnStyle = (b: { style: string; bg1: string; bg2: string; text: string; si
 };
 function addButton(): void {
   const cs = getComputedStyle(document.documentElement);
-  const a = cs.getPropertyValue('--accent').trim() || '#d97706';
-  const a2 = cs.getPropertyValue('--accent-2').trim() || '#f59e0b';
-  const d = { style: 'gradient', bg1: a, bg2: a2, text: 'light', size: 'md', radius: '999px' };
-  const el = insertHtml(`<p><a <!--ID--> class="cms-btn" href="${S.site.donateUrl}" target="_blank" rel="noopener" data-style="gradient" data-bg1="${d.bg1}" data-bg2="${d.bg2}" data-text="light" data-size="md" data-radius="999px" style="${btnStyle(d)}">Donate Now ↗</a></p><p><br></p>`);
+  const a = cs.getPropertyValue('--accent-2').trim() || '#fbbf24';
+  const a2 = cs.getPropertyValue('--accent').trim() || '#f59e0b';
+  const d = { style: 'gradient', bg1: a, bg2: a2, text: 'dark', size: 'md', radius: '999px' };
+  const el = insertHtml(`<p><a <!--ID--> class="cms-btn" href="${S.site.donateUrl}" target="_blank" rel="noopener" data-style="gradient" data-bg1="${d.bg1}" data-bg2="${d.bg2}" data-text="dark" data-size="md" data-radius="999px" style="${btnStyle(d)}">Donate Now ↗</a></p><p><br></p>`);
   if (el) openButtonPop(el as HTMLAnchorElement);
 }
 
@@ -1280,8 +1280,8 @@ function openButtonPop(btn: HTMLAnchorElement): void {
   closePop(); tbar.hidden = true;
   S.btn = btn; btn.classList.add('sel');
   const d = btn.dataset;
-  const btnBg = d.bg1 || '#d97706';
-  const btnFg = (d.text || 'light') === 'light' ? '#ffffff' : '#0f172a';
+  const btnBg = d.bg1 || '#fbbf24';
+  const btnFg = (d.text || 'dark') === 'light' ? '#ffffff' : '#0f172a';
   pop.innerHTML = `<div class="pop-head">Edit button <button class="tb" data-p="close" aria-label="Close">✕</button></div>
     <label>Button text<input type="text" data-f="text" value="${esc(btn.textContent?.replace(/\s*↗$/, '') || '')}"></label>
     <label>Quick pick link<select data-f="preset"><option value="">Choose a donation form / shop…</option>${S.site.linkPresets.map((p) => `<option value="${esc(p.url)}">${esc(p.label)}</option>`).join('')}</select></label>
@@ -1301,7 +1301,7 @@ function openButtonPop(btn: HTMLAnchorElement): void {
     </div>
     <div class="row" style="justify-content:space-between"><button class="adm-btn danger" data-p="delete">Delete button</button><button class="adm-btn primary" data-p="close">Done</button></div>`;
   const set = (f: string, v: string) => ((pop.querySelector(`[data-f="${f}"]`) as HTMLSelectElement).value = v);
-  set('style', d.style || 'gradient'); set('size', d.size || 'md'); set('radius', d.radius || '999px'); set('text-c', d.text || 'light');
+  set('style', d.style || 'gradient'); set('size', d.size || 'md'); set('radius', d.radius || '999px'); set('text-c', d.text || 'dark');
   placePop(btn);
 }
 function updateButton(): void {
