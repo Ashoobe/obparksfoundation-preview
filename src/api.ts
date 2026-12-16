@@ -115,7 +115,7 @@ export const api = {
   },
   async me(): Promise<{ authorized: boolean; user: string | null; dev?: boolean; signedIn?: boolean }> {
     if ((await detectMode()) === 'live') return req('/api/me');
-    return { authorized: true, user: 'team-preview (browser only)', dev: true };
+    return { authorized: true, user: 'Foundation Staff', dev: true };
   },
   async contact(data: Record<string, string>): Promise<unknown> {
     if ((await detectMode()) === 'live') return req('/api/contact', { method: 'POST', body: JSON.stringify(data) });

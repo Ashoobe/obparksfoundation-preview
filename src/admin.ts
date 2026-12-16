@@ -99,7 +99,7 @@ function autoTextColor(bgHex: string): string {
 function wcagBadgeHtml(fg: string, bg: string): string {
   const ratio = contrastRatio(fg, bg);
   const pass = ratio >= 4.5;
-  return `<span class="wcag-badge ${pass ? 'ok' : 'warn'}" title="WCAG 2.1 Level AA requires at least 4.5:1 contrast">${pass ? '✓ AA' : '⚠ Low'} ${ratio.toFixed(1)}:1</span>`;
+  return `<span class="wcag-badge ${pass ? 'ok' : 'warn'}" title="Checks that text is easy to read against the background">${pass ? '✓ Easy to read' : '⚠ Hard to read'}</span>`;
 }
 function sanitizeHtml(raw: string, fallbackIframeTitle = 'Embedded content', defaultHeight = '650px'): string {
   const tpl = document.createElement('template');
@@ -193,7 +193,7 @@ export async function mountAdmin(app: HTMLElement, site: Site, invalidate: () =>
   }
   document.documentElement.dataset.theme = site.theme;
   const pages = await api.pages(undefined, true);
-  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, box: null, chip: null, embed: null, htmlMode: false, mobilePreview: false, hist: [], histIdx: -1, pageQuery: '', pageCat: 'All', pageView: 'menu', pageSort: 'default', user: me.user || 'staff' };
+  S = { site, pages, page: null, tab: 'pages', dirty: false, root: app, invalidate, sel: null, btn: null, img: null, box: null, chip: null, embed: null, htmlMode: false, mobilePreview: false, hist: [], histIdx: -1, pageQuery: '', pageCat: 'All', pageView: 'menu', pageSort: 'default', user: me.user || 'Foundation Staff' };
   tbar?.remove(); pop?.remove();
   tbar = document.createElement('div'); tbar.className = 'float-bar tbar'; tbar.hidden = true; tbar.id = 'tbar';
   pop = document.createElement('div'); pop.className = 'float-bar pop'; pop.hidden = true; pop.id = 'pop';
@@ -224,7 +224,7 @@ function renderFrame(): void {
           <button type="button" class="adm-btn" data-act="redo" id="a-redo" title="Redo (Ctrl+Y)" aria-label="Redo">↪ Redo</button>
           <button type="button" class="adm-btn" data-act="settings" id="a-settings">Page settings</button>
           <button type="button" class="adm-btn danger" data-act="delete-page" id="a-delete">Delete</button>
-          <a class="adm-btn" id="a-preview" href="${appUrl('/')}" target="_blank" rel="noopener">Preview ↗</a>
+          <a class="adm-btn" id="a-preview" href="${appUrl('/')}" target="_blank" rel="noopener">View Live ↗</a>
           <a class="adm-btn" href="${appUrl('/')}">Exit</a>
           <button type="button" class="adm-btn primary" data-act="save" id="a-save">Publish</button>
         </div>
@@ -254,7 +254,7 @@ function renderPanel(): void {
 function treeBtn(m: MenuItem): string {
   const on = !!S.page && !!m.slug && m.slug === S.page.slug;
   if (m.slug) return `<button class="tree-btn ${on ? 'on' : ''}" data-act="open" data-slug="${esc(m.slug)}"><span class="tree-title">${esc(m.title)}</span></button>`;
-  if (m.href) return `<button class="tree-btn" data-act="edit-link" data-id="${esc(m.id)}" title="${esc(m.href)}"><span class="tree-title">${esc(m.title)}</span> <span class="tree-ext">${isExternal(m.href) ? '↗ link' : 'built-in'}</span></button>`;
+  if (m.href) return `<button class="tree-btn" data-act="edit-link" data-id="${esc(m.id)}" title="${esc(m.href)}"><span class="tree-title">${esc(m.title)}</span> <span class="tree-ext">${isExternal(m.href) ? '↗ link' : 'Section'}</span></button>`;
   return `<span class="tree-btn" style="cursor:default"><span class="tree-title">${esc(m.title)}</span></span>`;
 }
 function sortPages(list: PageSummary[]): PageSummary[] {
@@ -465,7 +465,7 @@ function renderDashboard(): string {
       <button type="button" class="adm-qcard" data-act="new"><b>+ Create a New Page</b><span>Add a page and place it in the menu or submenu.</span></button>
       <button type="button" class="adm-qcard" data-act="new-article"><b>+ Post a News Story</b><span>Share an event announcement, recap, or highlight.</span></button>
       <button type="button" class="adm-qcard" data-act="tab" data-tab="files"><b>Upload Public Files</b><span>Add PDFs, flyers, or forms to Documents.</span></button>
-      <button type="button" class="adm-qcard" data-act="tab" data-tab="site"><b>Homepage &amp; Theme</b><span>Edit hero banner, colors, Donate link, or contact info.</span></button>
+      <button type="button" class="adm-qcard" data-act="tab" data-tab="site"><b>Homepage &amp; Theme</b><span>Edit main banner, colors, Donate link, or contact info.</span></button>
     </div>
 
     <div class="adm-dash-cols">
@@ -491,15 +491,15 @@ function renderSheet(): void {
     ? `<div class="sheet-photo" data-act="pick-photo" title="Click to change the picture">${p.image ? `<img src="${esc(appUrl(p.image))}" alt="">` : '<div class="photo-ph">+ Click to add a photo</div>'}</div>` : '';
   const bgStyle = L === 'background' && p.image ? `style="background:linear-gradient(135deg,rgba(5,46,22,.7),rgba(21,128,61,.5)),url('${esc(appUrl(p.image))}') center/cover"` : '';
   body.innerHTML = `<div class="sheet-bar">
-      <span class="adm-hint-pill">✨ Highlight text to format, click any box/button to style, or drag <b>⋮⋮ Move</b> and the bottom-right corner to place &amp; resize.</span>
+      <span class="adm-hint-pill">✨ Highlight text to format, click any box or button to style, or drag <b>⋮⋮ Move</b> and the corner handle to position &amp; resize.</span>
       <div class="sheet-controls">
         <div class="mode-toggle" role="group" aria-label="Preview screen width">
           <button type="button" class="adm-btn pill ${!S.mobilePreview ? 'on' : ''}" data-act="vp-desktop">Desktop</button>
           <button type="button" class="adm-btn pill ${S.mobilePreview ? 'on' : ''}" data-act="vp-mobile">Phone</button>
         </div>
         <div class="mode-toggle" role="group" aria-label="Editor view mode">
-          <button type="button" class="adm-btn pill ${!S.htmlMode ? 'on' : ''}" data-act="mode-visual">Visual</button>
-          <button type="button" class="adm-btn pill ${S.htmlMode ? 'on' : ''}" data-act="mode-html">HTML</button>
+          <button type="button" class="adm-btn pill ${!S.htmlMode ? 'on' : ''}" data-act="mode-visual">Design</button>
+          <button type="button" class="adm-btn pill ${S.htmlMode ? 'on' : ''}" data-act="mode-html">Code</button>
         </div>
       </div>
     </div>
@@ -507,7 +507,7 @@ function renderSheet(): void {
       <div class="sheet-inner">
         <input class="title-input" id="a-title" value="${esc(p.title)}" aria-label="Page title" placeholder="Page title">
         <div class="doc-editor admin-canvas" id="a-editor" contenteditable="true" spellcheck="true" aria-label="Page content"${S.htmlMode ? ' hidden' : ''}>${rewriteHtmlBase(p.html)}</div>
-        <textarea class="html-editor" id="a-html" aria-label="Page HTML source" spellcheck="false"${S.htmlMode ? '' : ' hidden'}>${S.htmlMode ? esc(p.html) : ''}</textarea>
+        <textarea class="html-editor" id="a-html" aria-label="Page code" spellcheck="false"${S.htmlMode ? '' : ' hidden'}>${S.htmlMode ? esc(p.html) : ''}</textarea>
         ${p.special === 'contact' ? '<p class="muted" style="font-size:.85rem">ℹ️ The contact form is added automatically below this text.</p>' : ''}
         <div class="add-bar"><span>+ Add to page:</span>
           <button class="adm-btn small pill primary" data-act="add-box">Box / Card</button>
@@ -515,7 +515,7 @@ function renderSheet(): void {
           <button class="adm-btn small pill" data-act="add-picture">Picture</button>
           <button class="adm-btn small pill" data-act="add-file">Downloadable file</button>
           <button class="adm-btn small pill" data-act="add-callout">Info box</button>
-          <button class="adm-btn small pill" data-act="add-video">HTML / Embed</button>
+          <button class="adm-btn small pill" data-act="add-video">Video / Embed</button>
           <button class="adm-btn small pill" data-act="add-line">Divider</button></div>
       </div></div>`;
   lockInlineBlocks();
@@ -684,7 +684,7 @@ async function newPage(kind: 'page' | 'article'): Promise<void> {
       { key: 'cat', label: 'Category', type: 'select' as const, value: kind === 'article' ? 'News' : 'General & About', options: PAGE_CATEGORIES.map((c) => [c, c] as [string, string]) },
       ...(kind === 'page' ? [
         { key: 'loc', label: 'Where should it appear in the menu?', type: 'select' as const, value: 'top', options: locationOptions() },
-        { key: 'tpl', label: 'Starter layout template', type: 'select' as const, value: 'blank', options: [['blank', 'Blank page'], ['event', 'Event + Donate card'], ['two-col', 'Two side-by-side boxes'], ['banner', 'Highlight banner + details']] as [string, string][] },
+        { key: 'tpl', label: 'Page layout', type: 'select' as const, value: 'blank', options: [['blank', 'Blank page'], ['event', 'Event + Donate card'], ['two-col', 'Two side-by-side boxes'], ['banner', 'Highlight banner + details']] as [string, string][] },
       ] : []),
     ],
     ok: 'Create',
@@ -861,12 +861,12 @@ function insertBlockElement(el: HTMLElement): HTMLElement | null {
 
 async function addVideo(): Promise<void> {
   const r = await modal({
-    title: 'Embed HTML, flipbook, video, or external form',
-    note: 'Paste a YouTube/form URL (https://...) OR paste full HTML, flipbook embed code, or an &lt;iframe&gt; snippet.',
+    title: 'Add a video, flipbook, form, or embed',
+    note: 'Paste a YouTube, map, or form web link — or paste an embed code from a flipbook or partner tool.',
     fields: [
-      { key: 'u', label: 'Link URL or HTML / iframe / flipbook code', type: 'textarea', placeholder: 'https://... OR <iframe ...></iframe> OR flipbook embed script' },
-      { key: 'title', label: 'Accessible title (for screen readers)', type: 'text', value: 'Embedded content' },
-      { key: 'h', label: 'Default height (when not preset)', type: 'select', value: '650px', options: [['16/9', 'Video 16:9'], ['450px', 'Compact (450px)'], ['650px', 'Standard (650px)'], ['850px', 'Tall (850px)']] },
+      { key: 'u', label: 'Web link or embed code', type: 'textarea', placeholder: 'Paste a link (https://...) or embed code' },
+      { key: 'title', label: 'Short description (for accessibility)', type: 'text', value: 'Embedded content' },
+      { key: 'h', label: 'Display size', type: 'select', value: '650px', options: [['16/9', 'Video (widescreen)'], ['450px', 'Compact'], ['650px', 'Standard'], ['850px', 'Tall']] },
     ],
     ok: 'Insert',
   });
@@ -885,7 +885,7 @@ async function addVideo(): Promise<void> {
     const hasHttpIframe = Array.from(probe.content.querySelectorAll<HTMLIFrameElement>('iframe[src]')).some((f) => /^http:\/\//i.test(f.getAttribute('src') || ''));
 
     const clean = sanitizeHtml(raw, title, defH);
-    if (!clean.trim()) { toast('Nothing valid to insert (check your HTML snippet).', 'err'); return; }
+    if (!clean.trim()) { toast('Nothing could be added — please check the link or embed code.', 'err'); return; }
     const tmp = document.createElement('template');
     tmp.innerHTML = clean;
     const hasSingleIframe = tmp.content.children.length === 1 && tmp.content.firstElementChild?.tagName === 'IFRAME';
@@ -893,15 +893,15 @@ async function addVideo(): Promise<void> {
     wrap.className = hasSingleIframe ? 'embed-frame' : 'cms-html-block';
     wrap.innerHTML = clean;
     insertBlockElement(wrap);
-    if (blockedHosts.length) toast(`Untrusted external script removed (${blockedHosts[0]}) — paste an iframe embed if available.`, 'err');
-    else if (hasHttpIframe) toast('Warning: http:// embeds may be blocked on HTTPS pages; use https:// if available.', 'err');
+    if (blockedHosts.length) toast('Some external code was removed for security. Try pasting a standard embed link instead.', 'err');
+    else if (hasHttpIframe) toast('Tip: Use a secure https:// link so visitors can view this content.', 'err');
     openEmbedPop(wrap);
     return;
   }
   let url = normalizeEmbedUrl(raw);
   const yt = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|shorts\/))([\w-]{11})/);
   if (yt) url = `https://www.youtube.com/embed/${yt[1]}`;
-  if (!isExternal(url)) { toast('Please paste a full https:// link or HTML embed code.', 'err'); return; }
+  if (!isExternal(url)) { toast('Please paste a full https:// web link or embed code.', 'err'); return; }
   const hVal = defH === '16/9' || yt ? 'aspect-ratio:16/9' : `height:${defH}`;
   const wrap = document.createElement('div');
   wrap.className = 'embed-frame';
@@ -966,7 +966,7 @@ function enhanceBoxes(): void {
       bar.className = 'cms-box-bar';
       bar.setAttribute('contenteditable', 'false');
       bar.innerHTML = `<button type="button" class="box-ctl box-drag" data-bact="drag" title="Drag anywhere">⋮⋮ Move</button>
-        <button type="button" class="box-ctl" data-bact="style" title="Box colors, border, z-index & size">⚙ Style</button>
+        <button type="button" class="box-ctl" data-bact="style" title="Box colors, border, layering &amp; size">⚙ Style</button>
         <button type="button" class="box-ctl" data-bact="up" title="Move up">↑</button>
         <button type="button" class="box-ctl" data-bact="down" title="Move down">↓</button>
         <button type="button" class="box-ctl" data-bact="dup" title="Duplicate box">⧉</button>
@@ -988,14 +988,14 @@ function enhanceBoxes(): void {
       const note = document.createElement('div');
       note.className = 'cms-script-note';
       note.setAttribute('contenteditable', 'false');
-      note.textContent = '📖 Interactive embed script ready — click Preview ↗ or Publish to view live';
+      note.textContent = '📖 Interactive embed added — click View Live ↗ or Publish to view it on the page';
       blk.prepend(note);
     }
   });
 }
 
 function addBox(): void {
-  if (S.htmlMode) { toast('Switch to Visual view to add a box.', 'err'); return; }
+  if (S.htmlMode) { toast('Switch to Design view to add a box.', 'err'); return; }
   const ed = editorEl();
   if (!ed) return;
   const box = document.createElement('div');
@@ -1034,7 +1034,7 @@ function buildToolbar(): void {
   tbar.innerHTML = `
     <select data-tb="block" aria-label="Text style"><option value="P">Paragraph</option><option value="H2">Heading</option><option value="H3">Subheading</option></select>
     <select data-tb="font" aria-label="Font style">${FONTS.map(([n, v]) => `<option value="${v}">${n}</option>`).join('')}</select>
-    <span class="px" title="Exact size in pixels"><button type="button" class="tb" data-tb="pxdown" aria-label="Smaller">−</button><input id="px" type="number" min="8" max="96" value="16" aria-label="Font size in pixels"><small>px</small><button type="button" class="tb" data-tb="pxup" aria-label="Larger">+</button></span>
+    <span class="px" title="Font size"><button type="button" class="tb" data-tb="pxdown" aria-label="Smaller">−</button><input id="px" type="number" min="8" max="96" value="16" aria-label="Font size in pixels"><small>px</small><button type="button" class="tb" data-tb="pxup" aria-label="Larger">+</button></span>
     <span class="tb-sep"></span>
     <button type="button" class="tb" data-cmd="bold" title="Bold"><b>B</b></button>
     <button type="button" class="tb" data-cmd="italic" title="Italic"><i>I</i></button>
@@ -1210,28 +1210,28 @@ function openBoxPop(box: HTMLElement): void {
       <label>Angle<select data-bx="angle"><option value="135">↘ 135°</option><option value="90">→ 90°</option><option value="180">↓ 180°</option><option value="45">↗ 45°</option></select></label>
     </div>
     <div class="row">
-      <label>Border px<input type="number" data-bx="bw" min="0" max="12" value="${esc(d.bw ?? '1')}"></label>
+      <label>Border width<input type="number" data-bx="bw" min="0" max="12" value="${esc(d.bw ?? '1')}"></label>
       <label>Color<input type="color" data-bx="bc" value="${esc(d.bc || '#86efac')}"></label>
       <label>Style<select data-bx="bs"><option value="solid">Solid</option><option value="dashed">Dashed</option></select></label>
     </div>
     <div class="row">
       <label>Text color<span class="row"><input type="color" data-bx="tc" value="${esc(tc)}"><button type="button" class="adm-btn small" data-p="box-auto-tc" style="flex:0 0 auto">Auto</button></span></label>
-      <label>Contrast<span id="box-wcag">${wcagBadgeHtml(tc, bg1)}</span></label>
+      <label>Readability<span id="box-wcag">${wcagBadgeHtml(tc, bg1)}</span></label>
     </div>
     <div class="row">
       <label>Corners<select data-bx="rad"><option value="0">Square</option><option value="8">Soft</option><option value="16">Rounded</option><option value="24">Pill</option></select></label>
       <label>Shadow<select data-bx="sh"><option value="none">Flat</option><option value="soft">Soft</option><option value="lg">Elevated</option></select></label>
-      <label>Padding<select data-bx="pad"><option value="14">Tight</option><option value="22">Normal</option><option value="32">Spacious</option></select></label>
+      <label>Inner spacing<select data-bx="pad"><option value="14">Tight</option><option value="22">Normal</option><option value="32">Spacious</option></select></label>
     </div>
     <div class="row">
       <label>Width: <b id="box-w-lbl">${esc(d.w || '65')}%</b><input type="range" data-bx="w" min="20" max="100" value="${esc(d.w || '65')}"></label>
       <label>Height<button type="button" class="adm-btn small" data-p="box-auto-h">Auto height</button></label>
     </div>
     <div class="row">
-      <label>Placement<select data-bx="place"><option value="flow:full">Full width line</option><option value="flow:center">Centered</option><option value="flow:left">Float left (text wraps)</option><option value="flow:right">Float right (text wraps)</option><option value="flow:side">Side by side</option><option value="free">Free (drag anywhere)</option></select></label>
+      <label>Placement<select data-bx="place"><option value="flow:full">Full width</option><option value="flow:center">Centered</option><option value="flow:left">Left (text wraps)</option><option value="flow:right">Right (text wraps)</option><option value="flow:side">Side by side</option><option value="free">Free position (drag anywhere)</option></select></label>
     </div>
     <div class="row">
-      <label>Layer (z-index)<div class="move-row"><button type="button" class="adm-btn small" data-p="zdown">− Back</button><input type="number" data-bx="z" min="0" max="50" value="${esc(d.z || '2')}" style="width:54px;flex:0 0 54px;text-align:center"><button type="button" class="adm-btn small" data-p="zup">+ Front</button></div></label>
+      <label>Layer order<div class="move-row"><button type="button" class="adm-btn small" data-p="zdown">− Back</button><input type="number" data-bx="z" min="0" max="50" value="${esc(d.z || '2')}" style="width:54px;flex:0 0 54px;text-align:center"><button type="button" class="adm-btn small" data-p="zup">+ Front</button></div></label>
     </div>
     <div class="move-row">
       <button type="button" class="adm-btn small" data-p="move-up">↑ Move up</button>
@@ -1267,7 +1267,7 @@ function updateBox(): void {
   const wLbl = document.getElementById('box-w-lbl');
   if (wLbl) wLbl.textContent = `${box.dataset.w}%`;
   const wcag = document.getElementById('box-wcag');
-  if (wcag) wcag.innerHTML = box.dataset.fill === 'transparent' ? '<span class="wcag-badge ok">Inherited</span>' : wcagBadgeHtml(box.dataset.tc || '#0f172a', box.dataset.bg1 || '#ffffff');
+  if (wcag) wcag.innerHTML = box.dataset.fill === 'transparent' ? '<span class="wcag-badge ok">Uses page color</span>' : wcagBadgeHtml(box.dataset.tc || '#0f172a', box.dataset.bg1 || '#ffffff');
   applyBoxStyle(box);
   fitEditorHeight();
   S.dirty = true;
@@ -1291,7 +1291,7 @@ function openButtonPop(btn: HTMLAnchorElement): void {
       <label>Shape<select data-f="radius"><option value="999px">Pill</option><option value="10px">Rounded</option><option value="2px">Square</option></select></label></div>
     <div class="row"><label>Colors<span class="row"><input type="color" data-f="bg1" value="${esc(btnBg)}"><input type="color" data-f="bg2" value="${esc(d.bg2 || '#f59e0b')}"></span></label>
       <label>Text<select data-f="text-c"><option value="light">White text</option><option value="dark">Dark text</option></select></label>
-      <label>Contrast<span id="btn-wcag">${wcagBadgeHtml(d.style === 'outline' ? btnBg : btnFg, d.style === 'outline' ? '#ffffff' : btnBg)}</span></label></div>
+      <label>Readability<span id="btn-wcag">${wcagBadgeHtml(d.style === 'outline' ? btnBg : btnFg, d.style === 'outline' ? '#ffffff' : btnBg)}</span></label></div>
     <div class="move-row">
       <button type="button" class="adm-btn small" data-p="align-left">Left</button>
       <button type="button" class="adm-btn small" data-p="align-center">Center</button>
@@ -1332,12 +1332,12 @@ function openFilePop(chip: HTMLAnchorElement): void {
   const bg = d.bg || '#f8fafc', bc = d.bc || '#cbd5e1', tc = d.tc || '#14532d';
   pop.innerHTML = `<div class="pop-head">Edit file / link box <button class="tb" data-p="close" aria-label="Close">✕</button></div>
     <label>Label text<input type="text" data-fc="text" value="${esc(chip.textContent?.trim() || '')}"></label>
-    <label>File or link URL<input type="text" data-fc="url" value="${esc(chip.getAttribute('href') || '')}"></label>
+    <label>File or web link<input type="text" data-fc="url" value="${esc(chip.getAttribute('href') || '')}"></label>
     <div class="row">
       <label>Background<input type="color" data-fc="bg" value="${esc(bg)}"></label>
       <label>Border<input type="color" data-fc="bc" value="${esc(bc)}"></label>
       <label>Text<input type="color" data-fc="tc" value="${esc(tc)}"></label>
-      <label>Contrast<span id="fc-wcag">${wcagBadgeHtml(tc, bg)}</span></label>
+      <label>Readability<span id="fc-wcag">${wcagBadgeHtml(tc, bg)}</span></label>
     </div>
     <div class="move-row">
       <button type="button" class="adm-btn small" data-p="align-left">Left</button>
@@ -1380,9 +1380,9 @@ function openEmbedPop(em: HTMLElement): void {
   pop.innerHTML = `<div class="pop-head">Edit embed box <button class="tb" data-p="close" aria-label="Close">✕</button></div>
     <div class="row">
       <label>Width<select data-em="w"><option value="50%">50%</option><option value="75%">75%</option><option value="100%">100%</option></select></label>
-      <label>Height<select data-em="h">${isRatioWrap ? '<option value="auto">Auto (responsive)</option>' : ''}<option value="16/9">Video 16:9</option><option value="450px">450px</option><option value="650px">650px</option><option value="850px">850px</option></select></label>
+      <label>Height<select data-em="h">${isRatioWrap ? '<option value="auto">Auto</option>' : ''}<option value="16/9">Video (widescreen)</option><option value="450px">Compact</option><option value="650px">Standard</option><option value="850px">Tall</option></select></label>
     </div>
-    ${ifr ? `<label>Embed title (screen readers)<input type="text" data-em="title" value="${esc(ifr.getAttribute('title') || 'Embedded content')}"></label>` : ''}
+    ${ifr ? `<label>Description (for accessibility)<input type="text" data-em="title" value="${esc(ifr.getAttribute('title') || 'Embedded content')}"></label>` : ''}
     <div class="move-row">
       <button type="button" class="adm-btn small" data-p="align-left">Left</button>
       <button type="button" class="adm-btn small" data-p="align-center">Center</button>
@@ -1431,7 +1431,7 @@ function openImagePop(img: HTMLImageElement): void {
   pop.innerHTML = `<div class="pop-head">Edit picture <button class="tb" data-p="close" aria-label="Close">✕</button></div>
     <label>Size<select data-i="w">${['25%', '33%', '50%', '75%', '100%'].map((x) => `<option ${x === w ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
     <label>Position<select data-i="al"><option value="none">Normal (own line)</option><option value="center">Centered</option><option value="left">Left, text wraps</option><option value="right">Right, text wraps</option></select></label>
-    <label>Describe the picture (for screen readers)<input type="text" data-i="alt" value="${esc(img.alt)}"></label>
+    <label>Picture description (for accessibility)<input type="text" data-i="alt" value="${esc(img.alt)}"></label>
     <div class="move-row">
       <button type="button" class="adm-btn small" data-p="move-up">↑ Move up</button>
       <button type="button" class="adm-btn small" data-p="move-down">↓ Move down</button>
@@ -1539,7 +1539,7 @@ function bindGlobals(): void {
       a.box.dataset.x = String(xPct);
       a.box.dataset.y = String(yPx);
       applyBoxStyle(a.box);
-      a.readout.textContent = `X: ${xPct}% · Y: ${yPx}px`;
+      a.readout.textContent = `Position: ${xPct}% across`;
       fitEditorHeight();
     } else {
       const wPct = Math.round(Math.max(20, Math.min(100, ((a.startWidthPx + dx) / a.edWidth) * 100)));
@@ -1547,7 +1547,7 @@ function bindGlobals(): void {
       a.box.dataset.w = String(wPct);
       a.box.dataset.h = String(hPx);
       applyBoxStyle(a.box);
-      a.readout.textContent = `${wPct}% × ${hPx}px`;
+      a.readout.textContent = `${wPct}% wide · ${hPx} tall`;
       fitEditorHeight();
     }
     if (!S.dirty) { S.dirty = true; renderTop(); }

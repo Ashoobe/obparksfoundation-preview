@@ -33,7 +33,7 @@ export function devApi() {
         const parts = url.pathname.replace(/^\/api\//, '').split('/').filter(Boolean);
         try {
           // Dev mode: the "signed in" user is always allowed. In Azure, /api writes require Entra ID sign-in.
-          if (parts[0] === 'me') return json(res, 200, { authorized: true, user: 'local-dev', dev: true });
+          if (parts[0] === 'me') return json(res, 200, { authorized: true, user: 'Foundation Staff', dev: true });
 
           if (parts[0] === 'site') {
             const file = path.join(CONTENT, 'site.json');

@@ -134,7 +134,7 @@ async function buildEntries(site: Site): Promise<SearchEntry[]> {
       kind: 'page',
       title: 'Accessibility Statement',
       href: '/accessibility',
-      text: 'ADA Title II WCAG 2.1 Level AA accessibility statement keyboard contrast',
+      text: 'Accessibility statement, ADA compliance, keyboard navigation, screen readers, readable contrast, and alternative document formats.',
     },
   );
 
@@ -278,7 +278,7 @@ export function openSiteSearch(site: Site, trigger?: HTMLElement | null): void {
   const renderResults = () => {
     const q = input.value.trim();
     if (!q) {
-      status.textContent = entries ? `Search ${entries.length} pages, stories, and documents` : 'Loading search index…';
+      status.textContent = entries ? `Search ${entries.length} pages, stories, and documents` : 'Preparing search…';
       list.innerHTML = `<div class="search-empty">
         <p>Popular topics:</p>
         <div class="search-chips">${QUICK_TOPICS.map((t) => `<button type="button" class="search-chip" data-sq="${esc(t)}">${esc(t)}</button>`).join('')}</div>
@@ -287,7 +287,7 @@ export function openSiteSearch(site: Site, trigger?: HTMLElement | null): void {
     }
     if (!entries) {
       status.textContent = 'Searching…';
-      list.innerHTML = '<div class="search-empty"><p>Loading website index…</p></div>';
+      list.innerHTML = '<div class="search-empty"><p>Searching…</p></div>';
       return;
     }
     const matches = runSearch(entries, q, filter).slice(0, 30);
