@@ -414,11 +414,11 @@ body.admin-mode { background: #f4f6f9; }
 .page-hero + .section .card-surface { margin-top: 0; }
 .glassy.card-surface { background: rgba(255, 255, 255, .96); padding-inline: clamp(1.4rem, 4vw, 2.6rem); border-radius: 22px; }
 
-/* ===== Banner picture: 100% of the browser width, edge to edge ===== */
-.banner { padding: 0; background: #fff; }
-.banner .wrap { width: 100%; max-width: none; margin: 0; }
-.banner.wide img { width: 100%; max-width: none; height: auto; max-height: none; display: block; border-radius: 0; margin: 0; }
-.banner + .section .card-surface { padding-top: 2.2rem; }
+/* ===== Banner picture: clean capped height so content stays visible above the fold ===== */
+.banner { padding: 1.2rem 0 0; background: #fff; }
+.banner .wrap { width: min(1440px, 100% - 3rem); max-width: none; margin-inline: auto; }
+.banner.wide img { width: 100%; max-width: 100%; height: auto; max-height: 340px; object-fit: contain; display: block; border-radius: 14px; margin: 0 auto; }
+.banner + .section .card-surface { padding-top: 1.8rem; }
 
 /* ===== Photo galleries: justified rows, every photo shown whole ===== */
 .prose .gallery { display: flex; flex-wrap: wrap; gap: .8rem; columns: auto; margin: 2rem 0; align-items: flex-start; }

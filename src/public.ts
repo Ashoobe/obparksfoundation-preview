@@ -358,7 +358,7 @@ export function renderPage(page: Page, site: Site, related: PageSummary[] = []):
   const leadAlt = page.type === 'article' ? page.title : '';
   const L = page.image ? page.layout : 'none';
   if (L === 'header') {
-    const wide = (page.imgAspect || 3) >= 2.1;
+    const wide = page.type !== 'article' && (page.imgAspect || 3) >= 2.1;
     if (!wide) {
       return `<section class="section"><div class="wrap"><div class="card-surface article-split"><figure><img src="${esc(page.image)}" alt="${esc(leadAlt)}"></figure><div class="article-main">${back}<h1 class="page-h1-card">${esc(page.title)}</h1>${body}${page.special === 'contact' ? contactForm() : ''}</div></div></div></section>${articleFooter}`;
     }
