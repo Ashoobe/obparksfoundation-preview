@@ -1,7 +1,7 @@
 import './styles.css';
 import { api } from './api';
 import type { Site } from './types';
-import { renderAccessibility, renderDocuments, renderHome, renderNews, renderNotFound, renderPage, renderShell, wireNews, wirePage, wireShell } from './public';
+import { renderDocuments, renderHome, renderNews, renderNotFound, renderPage, renderShell, wireNews, wirePage, wireShell } from './public';
 import { appUrl, rewriteHtmlBase, stripBase } from './util';
 import { syncActiveTranslation } from './translate';
 import { invalidateSearchIndex } from './search';
@@ -60,7 +60,6 @@ async function route(): Promise<void> {
     if (path === '/') inner = await renderHome(s);
     else if (path === '/news') { inner = await renderNews(s); after = () => wireNews(app); }
     else if (path === '/documents') inner = renderDocuments(s);
-    else if (path === '/accessibility') inner = renderAccessibility(s);
     else {
       const slug = path.startsWith('/news/') ? path.slice(6) : path.slice(1);
       if (slug.includes('/')) inner = renderNotFound(s);

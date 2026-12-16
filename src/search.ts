@@ -130,12 +130,6 @@ async function buildEntries(site: Site): Promise<SearchEntry[]> {
       href: '/documents',
       text: 'Official Foundation forms flyers awardee lists downloadable publications',
     },
-    {
-      kind: 'page',
-      title: 'Accessibility Statement',
-      href: '/accessibility',
-      text: 'Accessibility statement, ADA compliance, keyboard navigation, screen readers, readable contrast, and alternative document formats.',
-    },
   );
 
   return entries;

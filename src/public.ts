@@ -101,7 +101,6 @@ export function renderShell(site: Site, inner: string, currentPath = '/'): strin
         <span>© ${new Date().getFullYear()} ${esc(site.name)} · 501(c)(3) Nonprofit · EIN: <span class="notranslate">${esc(f.ein)}</span></span>
         <div class="footer-bar-links">
           <button type="button" class="footer-search-link" data-open-search>Search</button>
-          <a href="/accessibility">Accessibility</a>
           <a href="/contact">Contact Us</a>
           <a class="staff-link" href="/admin">Staff Sign In</a>
         </div>
@@ -653,22 +652,6 @@ export function wireNews(root: HTMLElement): void {
     pills.forEach((x) => { const on = x.dataset.filter === 'All'; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     apply();
   });
-}
-
-export function renderAccessibility(site: Site): string {
-  setTitle('Accessibility Statement', site);
-  const f = site.footer;
-  const tel = f.phone.replace(/[^0-9+]/g, '');
-  return `<div class="cp"><section class="cp-hero"><div class="wrap"><p class="cp-eyebrow">Accessibility &amp; Inclusion</p><h1>Accessibility Statement</h1><p class="cp-lead">The ${esc(site.name)} is committed to making our parks, programs, and digital experiences accessible to everyone in our community.</p></div></section>
-    <section class="cp-sec" style="border-top:0"><div class="wrap proj-grid">
-      <article class="cp-card proj-card"><span class="proj-badge active">Our Commitment</span><h2>Accessible by Design</h2><p>Our website is built to meet modern web accessibility and ADA standards so every visitor can explore our parks, programs, and community updates with ease.</p></article>
-      <article class="cp-card proj-card"><span class="proj-badge active">Easy Navigation</span><h2>Keyboard &amp; Screen Readers</h2><p>Every menu, search tool, form, and photo gallery can be navigated using a keyboard or screen reader, with clear focus indicators and quick jump-to-content links.</p></article>
-      <article class="cp-card proj-card"><span class="proj-badge active">Clear Reading</span><h2>Readable on Any Device</h2><p>High-contrast colors make text easy to read, pages adjust smoothly for phones and zoomed-in screens, and animations automatically pause when reduced motion is enabled on your device.</p></article>
-    </div></section>
-    <section class="cp-sec alt"><div class="wrap cp-two">
-      <div><h2>Third-Party Forms &amp; Documents</h2><p class="cp-sub">Some online donation forms, program registrations, and archived PDF flyers are hosted on trusted partner platforms or shared as historical publications.</p><p>If you ever need a form, flyer, or document in an alternative accessible format—such as large print, plain text, or phone assistance—our staff will gladly provide it right away.</p></div>
-      <div class="cp-quote"><h3>Need Assistance or Have Feedback?</h3><p>Contact us anytime during office hours (${esc(f.hours)}):</p><ul class="check-list"><li>Phone: <a href="tel:${esc(tel)}">${esc(f.phone)}</a></li>${f.email ? `<li>Email: <a href="mailto:${esc(f.email)}">${esc(f.email)}</a></li>` : ''}<li>Online: <a href="/contact">Send us a message</a></li></ul></div>
-    </div></section></div>`;
 }
 
 export function renderDocuments(site: Site): string {
