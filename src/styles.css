@@ -433,41 +433,34 @@ body.admin-mode { background: #f4f6f9; }
 .cp-hero { text-align: center; padding: clamp(3rem, 7vw, 5.5rem) 0; background: radial-gradient(900px 380px at 85% 10%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 70%), linear-gradient(180deg, var(--soft), var(--bg)); }
 .cp-hero h1 { font-size: clamp(2.4rem, 5.5vw, 4rem); margin: 0 0 1rem; }
 
-/* ===== Merged Side-by-Side Split Hero ===== */
+/* ===== Side-by-Side Split Hero (borderless artwork on white + theme highlight card) ===== */
 .split-hero {
   position: relative;
-  overflow: hidden;
-  background-color: var(--primary);
-  background-image: linear-gradient(
-    90deg,
-    #ffffff 0%,
-    #ffffff 42%,
-    color-mix(in srgb, var(--primary) 24%, #ffffff) 48%,
-    var(--primary-dark) 54%,
-    var(--primary) 78%,
-    var(--primary-mid) 100%
-  );
-  border-bottom: 1px solid color-mix(in srgb, var(--primary) 16%, var(--line));
+  background: #ffffff;
+  border-bottom: 1px solid var(--line);
+  padding: clamp(1.4rem, 2.8vw, 2.2rem) 0;
 }
 .split-hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  min-height: 290px;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 3vw, 2.5rem);
+  align-items: stretch;
 }
 .split-hero-art {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.4rem clamp(2.2rem, 4.5vw, 4rem) 1.4rem 0;
+  padding: .5rem 0;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
   background: transparent;
 }
 .split-hero-art img {
   display: block;
   width: 100%;
-  max-height: 245px;
+  max-height: 250px;
   object-fit: contain;
   object-position: center;
   border: 0;
@@ -475,13 +468,20 @@ body.admin-mode { background: #f4f6f9; }
   box-shadow: none;
 }
 .split-hero-art.is-photo img {
-  border-radius: 12px;
+  border-radius: 14px;
 }
 .split-hero-body {
   position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   color: #ffffff;
-  padding: clamp(1.8rem, 3.2vw, 2.5rem) 0 clamp(1.8rem, 3.2vw, 2.5rem) clamp(2.6rem, 5vw, 4.5rem);
+  background-color: var(--primary);
+  background-image: radial-gradient(500px 220px at 90% 0, rgba(255, 255, 255, .16), transparent 70%), var(--primary-grad);
+  border-radius: 22px;
+  box-shadow: var(--shadow-lg);
+  padding: clamp(1.6rem, 3vw, 2.4rem) clamp(1.6rem, 3vw, 2.6rem);
 }
 .split-hero-body .cp-eyebrow { color: #fde68a; margin-bottom: .5rem; }
 .split-hero-body h1,
@@ -515,29 +515,11 @@ body.admin-mode { background: #f4f6f9; }
   margin-top: .2rem;
 }
 @media (max-width: 900px) {
-  .split-hero {
-    background-color: var(--primary);
-    background-image: var(--primary-grad);
-  }
-  .split-hero > .wrap { width: 100%; }
-  .split-hero-grid { grid-template-columns: 1fr; min-height: 0; }
-  .split-hero-art {
-    width: 100%;
-    padding: 1.2rem 1.25rem 2.2rem;
-    background: linear-gradient(
-      180deg,
-      #ffffff 0%,
-      #ffffff 74%,
-      color-mix(in srgb, var(--primary) 30%, #ffffff) 88%,
-      var(--primary-dark) 100%
-    );
-  }
-  .split-hero-art img { max-height: 175px; }
-  .split-hero-body {
-    padding: 1.4rem 1.25rem 2rem;
-    background-color: var(--primary);
-    background-image: linear-gradient(180deg, var(--primary-dark) 0%, var(--primary) 65%, var(--primary-mid) 100%);
-  }
+  .split-hero { padding: 1.2rem 0 1.6rem; }
+  .split-hero-grid { grid-template-columns: 1fr; gap: 1.25rem; }
+  .split-hero-art { padding: .25rem 0; }
+  .split-hero-art img { max-height: 185px; }
+  .split-hero-body { border-radius: 18px; padding: 1.5rem 1.35rem; }
 }
 .cp-lead { max-width: 52rem; margin: 0 auto 1.6rem; font-size: 1.2rem; color: var(--muted); }
 .cp-sec { padding: clamp(2.5rem, 5vw, 4rem) 0; border-top: 1px solid var(--line); }
